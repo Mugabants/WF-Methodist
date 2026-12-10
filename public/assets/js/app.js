@@ -14,6 +14,7 @@
   const routes = [];
   const route = (p, def) => routes.push({ re: new RegExp('^' + p.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), ...def });
   function frame(title, content, opts = {}) {
+    document.body.classList.toggle('m-wide', !!opts.wide); // dashboard-style pages use more of a large screen
     const cur = location.hash.split('?')[0];
     const tab = (href, label, ic) => h('a', { href, 'aria-current': cur === href || (href !== '#/home' && cur.startsWith(href + '/')) ? 'page' : null }, icon(ic, 22), label);
     document.title = title + ' · WFMUCW';
@@ -22,7 +23,7 @@
         h('a', { class: 'icon-btn', href: '#/notifications', 'aria-label': 'Notifications' + (S.unread ? ', ' + S.unread + ' unread' : '') }, icon('bell', 22), S.unread ? h('span', { class: 'dot', 'aria-hidden': 'true' }, S.unread > 9 ? '9+' : S.unread) : null),
         accountMenu()),
       h('main', { class: 'm-main', id: 'main', tabindex: '-1' }, content),
-      h('nav', { class: 'm-nav', 'aria-label': 'Main' }, tab('#/home', 'Home', 'home'), tab('#/news', 'News', 'megaphone'), tab('#/events', 'Events', 'calendar'), tab('#/card', 'My card', 'card'), tab('#/more', 'More', 'menu')));
+      h('nav', { class: 'm-nav', 'aria-label': 'Main' }, h('span', { class: 'm-logo', 'aria-hidden': 'true' }, 'WF'), tab('#/home', 'Home', 'home'), tab('#/news', 'News', 'megaphone'), tab('#/events', 'Events', 'calendar'), tab('#/card', 'My card', 'card'), tab('#/more', 'More', 'menu')));
     window.scrollTo(0, 0);
     return document.getElementById('main');
   }
@@ -47,7 +48,7 @@
     let m = null, params = {};
     for (const r of routes) { const x = r.re.exec(path); if (x) { m = r; params = x.groups || {}; break; } }
     if (!m) { location.hash = '#/home'; return; }
-    const box = frame(m.title, skeleton(4), { back: m.back });
+    const box = frame(m.title, skeleton(4), { back: m.back, wide: m.wide });
     try { await m.render(box, params); } catch (e) { mount(box, errorBox(e, render)); }
   }
   async function refreshUnread() { try { const r = await api.get('/notifications', { per_page: 1 }); const n = r.meta.unread; if (n !== S.unread) { S.unread = n; const b = document.querySelector('.m-top .icon-btn'); if (b) { b.querySelector('.dot') && b.querySelector('.dot').remove(); if (n) b.appendChild(h('span', { class: 'dot', 'aria-hidden': 'true' }, n > 9 ? '9+' : n)); } } } catch (e) { /* ignore */ } }
@@ -59,7 +60,7 @@
     let body;
     if (kind === 'login') {
       const email = input({ type: 'email', autocomplete: 'username', required: true }), pw = WF.password({ autocomplete: 'current-password', required: true });
-      body = h('form', { novalidate: true, onsubmit: async (e) => { e.preventDefault(); err.replaceChildren(); await busy(e.currentTarget.querySelector('button[type=submit]'), async () => { try { const r = await api.post('/auth/login', { email: email.value, password: pw.value, client: 'mobile', device_name: navigator.platform || 'browser' }); api.store.set(r.data.token); S.me = r.data.user; location.hash = '#/home'; } catch (x) { err.replaceChildren(h('div', { class: 'alert error' }, x.message)); } }); } },
+      body = h('form', { novalidate: true, onsubmit: async (e) => { e.preventDefault(); err.replaceChildren(); await busy(e.currentTarget.querySelector('button[type=submit]'), async () => { try { const r = await api.post('/auth/login', { email: email.value, password: pw.value, client: 'mobile', device_name: navigator.platform || 'browser' }); if (r.data.user.is_admin && !installed() && !wantsMemberApp) { await openAdmin(email.value, pw.value, r.data.token); return; } api.store.set(r.data.token); S.me = r.data.user; location.hash = '#/home'; } catch (x) { err.replaceChildren(h('div', { class: 'alert error' }, x.message)); } }); } },
         err, field('Email', email), field('Password', pw), h('button', { class: 'btn block', type: 'submit' }, 'Sign in'),
         h('div', { class: 'auth-foot' }, h('p', {}, h('a', { href: '#/forgot' }, 'Forgot your password?')), h('p', {}, 'No account yet? ', h('a', { href: '#/register' }, 'Create one'))),
         h('a', { class: 'btn secondary block', href: '#/guest/news', style: 'margin-top:16px' }, 'Continue without signing in'),
@@ -237,13 +238,34 @@
     mount(box, await branchPicker(() => { st.page = 1; load(); }), list, guestNote()); load();
   } });
 
-  route('/home', { title: 'Home', async render(box) {
-    const [feed, ev] = await Promise.all([api.get('/feed', { per_page: 3 }), api.get('/events', { per_page: 3 })]);
+  route('/home', { title: 'Home', wide: true, async render(box) {
+    // The side panels are extras: if one fails to load, Home still shows the rest.
+    const got = (x) => (x.status === 'fulfilled' ? x.value.data : null);
+    const [feedR, evR, cardR, prayR, docR] = await Promise.allSettled([api.get('/feed', { per_page: 3 }), api.get('/events', { per_page: 3 }), api.get('/me/card'), api.get('/prayers', { per_page: 2 }), api.get('/documents', { per_page: 3 })]);
+    if (feedR.status === 'rejected') throw feedR.reason;
+    const feed = got(feedR), events = got(evR) || [], card = got(cardR), prayers = got(prayR), docs = got(docR);
     const m = S.me.member, pending = m && m.status !== 'active';
-    mount(box, h('section', { class: 'greet' }, h('h2', {}, 'Hello, ' + first()), m ? h('p', {}, m.unit_name) : null),
+    const nextReg = events.find((e) => e.my_status === 'registered');
+    const action = (href, label, ic) => h('a', { class: 'qa', href }, h('span', { class: 'qa-ico' }, icon(ic, 22)), h('span', {}, label));
+    const panel = (title, href, linkText, ...body) => h('section', { class: 'card-m' }, h('div', { class: 'sec-head' }, h('h3', {}, title), href ? h('a', { href }, linkText) : null), body);
+    const memberPanel = card ? h('a', { class: 'card-m mini-card', href: '#/card', 'aria-label': 'Open my membership card' },
+      h('span', { class: 'mini-logo', 'aria-hidden': 'true' }, 'WF'),
+      h('div', { class: 'grow' }, h('div', { class: 'mini-label' }, 'Membership card'), h('b', {}, card.membership_number || 'Number pending'), h('div', { class: 'small' }, card.unit_name || '')),
+      h('span', { class: 'badge ' + (card.status === 'active' ? 'ok' : '') }, WF.cap(card.status))) : null;
+    const prayerPanel = prayers ? panel('Prayer requests', '#/prayers', 'Pray with others', prayers.length
+      ? prayers.map((pr) => h('a', { class: 'item', href: '#/prayers' }, icon('heart', 20), h('div', { class: 'grow' }, h('p', { class: 'clamp2' }, pr.body), h('span', { class: 'small muted' }, (pr.author || 'Anonymous') + ' · ' + (pr.prayed_count === 1 ? '1 prayed' : pr.prayed_count + ' prayed')))))
+      : h('p', { class: 'small muted', style: 'margin:8px 0 4px' }, 'No requests yet. ', h('a', { href: '#/prayers' }, 'Share one'), ' and your branch can pray with you.')) : null;
+    const docPanel = docs && docs.length ? panel('Recent documents', '#/documents', 'All documents', docs.map((d) => h('a', { class: 'item', href: '#/documents' }, icon('file', 20), h('div', { class: 'grow' }, h('h4', {}, d.title), h('span', { class: 'small muted' }, d.category_name || WF.date(d.created_at)))))) : null;
+    mount(box,
+      h('section', { class: 'greet' }, h('h2', {}, 'Hello, ' + first()), m ? h('p', {}, m.unit_name) : null,
+        nextReg ? h('p', { class: 'next-up' }, icon('calendar', 16), 'You are registered for ', h('a', { href: '#/events' }, nextReg.title), ' on ' + WF.date(nextReg.starts_at) + '.') : null),
       pending ? h('div', { class: 'alert warn' }, m.status === 'pending' ? 'Your membership is waiting for confirmation by your branch leader. You will start receiving announcements once it is confirmed.' : 'Your membership is currently ' + m.status + '. Please contact your branch leader.') : null,
-      h('section', { class: 'card-m' }, h('div', { class: 'sec-head' }, h('h3', {}, 'Latest news'), h('a', { href: '#/news' }, 'See all')), feed.data.length ? feed.data.map(annItem) : empty('No news yet', 'Announcements for your branch will appear here.', null, 'megaphone')),
-      h('section', { class: 'card-m' }, h('div', { class: 'sec-head' }, h('h3', {}, 'Upcoming events'), h('a', { href: '#/events' }, 'All events')), ev.data.length ? ev.data.map(evItem) : empty('No upcoming events', 'When an event is planned for you, it will show here.', null, 'calendar')));
+      h('nav', { class: 'qa-row', 'aria-label': 'Quick actions' }, action('#/card', 'My card', 'card'), action('#/events', 'Events', 'calendar'), action('#/share', 'Share', 'plus'), action('#/prayers', 'Pray', 'heart')),
+      h('div', { class: 'home-grid' },
+        h('div', { class: 'home-col' },
+          panel('Latest news', '#/news', 'See all', feed.length ? feed.map(annItem) : empty('No news yet', 'Announcements for your branch will appear here.', null, 'megaphone')),
+          panel('Upcoming events', '#/events', 'All events', events.length ? events.map(evItem) : empty('No upcoming events', 'When an event is planned for you, it will show here.', null, 'calendar'))),
+        h('aside', { class: 'home-col', 'aria-label': 'For you' }, memberPanel, prayerPanel, docPanel)));
   } });
 
   /* ---------------- news ---------------- */
@@ -264,7 +286,7 @@
   } });
 
   /* ---------------- events ---------------- */
-  route('/events', { title: 'Events', async render(box) {
+  route('/events', { title: 'Events', wide: true, async render(box) {
     const r = await api.get('/events', { per_page: 100 });
     const groups = {}; r.data.forEach((e) => { const k = WF.parseDate(e.starts_at).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }); (groups[k] = groups[k] || []).push(e); });
     const reload = () => render();
@@ -276,7 +298,16 @@
       return h('article', { class: 'card-m' }, h('div', { class: 'row', style: 'flex-wrap:nowrap;align-items:flex-start' }, evDate(e.starts_at), h('div', {}, h('h3', { style: 'margin:0' }, e.title), h('div', { class: 'small muted' }, WF.dateTime(e.starts_at) + ' to ' + WF.time(e.ends_at)), e.location ? h('div', { class: 'small' }, e.location) : null)),
         e.description ? h('p', { style: 'margin-top:10px;white-space:pre-wrap' }, e.description) : null, h('div', { class: 'row spread', style: 'margin-top:8px' }, h('span', { class: 'small muted' }, e.registered + ' registered' + (e.capacity ? ' of ' + e.capacity : '')), reg ? h('span', { class: 'badge ok' }, 'Registered') : null), h('div', { class: 'm-btn-row', style: 'margin-top:10px' }, act));
     }
-    mount(box, h('div', { class: 'row spread' }, h('a', { href: '#/events/history', class: 'small' }, 'My event history'), shareBtn('event', 'Submit an event')), r.data.length ? Object.entries(groups).map(([k, list]) => h('div', {}, h('h2', { class: 'monthhead' }, k), h('div', { class: 'stack' }, list.map(card)))) : h('div', { class: 'card-m' }, empty('No upcoming events', 'When an event is planned for you, it will show here.', null, 'calendar')));
+    const mine = r.data.filter((e) => e.my_status === 'registered' && e.status !== 'cancelled');
+    const list = h('div', { class: 'home-col' }, h('div', { class: 'row spread' }, h('a', { href: '#/events/history', class: 'small' }, 'My event history'), shareBtn('event', 'Submit an event')), r.data.length ? Object.entries(groups).map(([k, items]) => h('div', {}, h('h2', { class: 'monthhead' }, k), h('div', { class: 'stack' }, items.map(card)))) : h('div', { class: 'card-m' }, empty('No upcoming events', 'When an event is planned for you, it will show here.', null, 'calendar')));
+    // Wide screens only: a summary beside the list (phones already have these links above it).
+    const side = h('aside', { class: 'home-col desk-only', 'aria-label': 'Your events' },
+      h('section', { class: 'card-m' }, h('div', { class: 'sec-head' }, h('h3', {}, 'You are going to')),
+        mine.length ? mine.map((e) => h('div', { class: 'item' }, evDate(e.starts_at), h('div', { class: 'grow' }, h('h4', {}, e.title), h('span', { class: 'small muted' }, WF.time(e.starts_at) + (e.location ? ' · ' + e.location : '')))))
+          : h('p', { class: 'small muted', style: 'margin:8px 0 4px' }, 'You have not registered for anything yet. Choose an event and press Register.')),
+      h('section', { class: 'card-m' }, h('div', { class: 'sec-head' }, h('h3', {}, 'Past events')), h('p', { class: 'small muted', style: 'margin:6px 0 10px' }, 'See the events you registered for and attended.'), h('a', { class: 'btn secondary block', href: '#/events/history' }, 'My event history')),
+      h('section', { class: 'card-m' }, h('div', { class: 'sec-head' }, h('h3', {}, 'Planning something?')), h('p', { class: 'small muted', style: 'margin:6px 0 10px' }, 'Suggest an event for your branch. A leader checks it before it is published.'), shareBtn('event', 'Submit an event')));
+    mount(box, h('div', { class: 'home-grid' }, list, side));
   } });
   route('/events/history', { title: 'My events', back: '#/events', async render(box) {
     const r = (await api.get('/events/history')).data;
@@ -297,11 +328,28 @@
   } });
 
   /* ---------------- more ---------------- */
-  route('/more', { title: 'More', async render(box) {
-    const link = (href, label, ic, sub) => h('a', { class: 'item', href }, icon(ic, 24), h('div', {}, h('h4', {}, label), sub ? h('p', {}, sub) : null));
-    mount(box, h('div', { class: 'card-m m-list' }, link('#/share', 'Share news, an event or a document', 'plus', 'A leader approves it before your branch sees it'), link('#/submissions', 'My submissions', 'inbox', 'See what is waiting for approval'), link('#/prayers', 'Prayer requests', 'heart', 'Share a request and pray for one another'), link('#/directory', 'Member directory', 'users', 'Find members who chose to be listed'), link('#/summaries', 'Financial summaries', 'coins', 'Totals published by your leaders'), link('#/documents', 'Documents', 'file', 'Constitution, policies, newsletters'), link('#/info', 'About the Federation', 'info', 'History, vision, mission and contacts'), link('#/leadership', 'Leadership', 'sitemap', 'Who leads at each level'), link('#/profile', 'My profile', 'user', 'Details, photo and password')),
+  route('/more', { title: 'More', wide: true, async render(box) {
+    const link = (href, label, ic, sub) => h('a', { class: 'item', href }, icon(ic, 24), h('div', { class: 'grow' }, h('h4', {}, label), sub ? h('p', {}, sub) : null), h('span', { class: 'chev', 'aria-hidden': 'true' }, icon('chevron', 18)));
+    const group = (title, ...links) => h('section', { class: 'm-group', 'aria-label': title }, h('h2', {}, title), h('div', { class: 'card-m m-list' }, links.filter(Boolean)));
+    mount(box, h('div', { class: 'more-grid' },
+      group('Take part', link('#/share', 'Share news, an event or a document', 'plus', 'A leader approves it before your branch sees it'), link('#/submissions', 'My submissions', 'inbox', 'See what is waiting for approval'), link('#/prayers', 'Prayer requests', 'heart', 'Share a request and pray for one another')),
+      group('Your branch', link('#/directory', 'Member directory', 'users', 'Find members who chose to be listed'), link('#/documents', 'Documents', 'file', 'Constitution, policies, newsletters'), link('#/summaries', 'Financial summaries', 'coins', 'Totals published by your leaders')),
+      group('The Federation', link('#/info', 'About the Federation', 'info', 'History, vision, mission and contacts'), link('#/leadership', 'Leadership', 'sitemap', 'Who leads at each level')),
+      group('Account', link('#/profile', 'My profile', 'user', 'Details, photo and password'), S.me && S.me.is_admin ? link('/admin/', 'Administration', 'shield', 'Manage members, finance, content and accounts') : null)),
       h('div', { class: 'signout-row' }, h('button', { class: 'btn secondary block', onclick: signOut }, icon('logout', 18), 'Sign out')));
   } });
+  const installed = () => matchMedia('(display-mode: standalone)').matches;
+  // Signing out (or in) in another tab applies here too.
+  addEventListener('storage', (e) => { if (e.key === 'wf_member' && !e.newValue && S.me) { S.me = null; location.hash = '#/login'; } });
+  const wantsMemberApp = new URLSearchParams(location.search).has('member'); // the administration's "Member app" link
+  /** Leaders and administrators signing in from a browser go straight to the administration. They get its
+      short browser-session sign-in rather than the member app's 30-day one, which is signed out again here. */
+  async function openAdmin(email, password, memberToken) {
+    const w = await api.post('/auth/login', { email, password, client: 'web' });
+    api.store.set(memberToken); await api.post('/auth/logout').catch(() => {}); api.store.set(null);
+    try { sessionStorage.setItem('wf_admin', w.data.token); } catch (e) { /* storage blocked: the admin will ask to sign in */ }
+    location.href = '/admin/';
+  }
   async function signOut() { try { await api.post('/auth/logout'); } catch (e) { /* ignore */ } api.store.set(null); S.me = null; location.hash = '#/login'; }
 
   route('/summaries', { title: 'Financial summaries', back: '#/more', async render(box) {

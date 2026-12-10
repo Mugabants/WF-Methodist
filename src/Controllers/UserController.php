@@ -88,7 +88,7 @@ final class UserController extends BaseController
 
     public function roles(Request $r): Response
     {
-        $roles = Db::all('SELECT id, slug, name FROM roles ORDER BY id');
+        $roles = Db::all('SELECT id, slug, name, description FROM roles ORDER BY id');
         foreach ($roles as &$ro) {
             $ro['permissions'] = array_column(Db::all('SELECT p.name FROM permission_role pr JOIN permissions p ON p.id = pr.permission_id WHERE pr.role_id = ? ORDER BY p.name', [$ro['id']]), 'name');
         }

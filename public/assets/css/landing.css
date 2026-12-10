@@ -60,3 +60,25 @@ body.landing { background: var(--paper); }
   .l-cta .btn { flex: 1 1 100%; }
   .l-section { padding: 36px 0; }
 }
+
+/* Hero: text beside an illustration of the membership card on wide screens */
+.l-hero-grid { display: grid; gap: 40px; align-items: center; }
+.l-card { display: none; }
+@media (min-width: 960px) {
+  .l-hero-grid { grid-template-columns: minmax(0, 1fr) 340px; }
+  .l-card { display: flex; flex-direction: column; gap: 18px; padding: 22px; border-radius: 18px; background: var(--accent); color: #fff;
+    box-shadow: 0 24px 48px -20px rgba(60, 10, 35, .45), 0 2px 6px rgba(0, 0, 0, .08); transform: rotate(2deg); }
+}
+.l-card-top { display: flex; align-items: center; gap: 10px; font-size: .85rem; font-weight: 600; opacity: .92; }
+.l-card-logo { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: rgba(255, 255, 255, .16); font-size: .75rem; font-weight: 700; }
+.l-card-who { display: flex; align-items: center; gap: 12px; }
+.l-card-who b { display: block; font-size: 1.15rem; }
+.l-card-who span { font-size: .88rem; opacity: .85; }
+.l-card-av { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, .9); color: var(--accent); font-weight: 700; flex: none; }
+.l-card-foot { display: flex; align-items: flex-end; justify-content: space-between; }
+.l-card-ok { padding: 3px 10px; border-radius: 999px; background: #e3f4ea; color: #154d31; font-size: .78rem; font-weight: 600; }
+.l-qr { width: 112px; height: 112px; padding: 8px; background: #fff; border-radius: 8px; fill: #1d1d22; }
+@media (prefers-reduced-motion: reduce) { .l-card { transform: none; } }
+
+/* Feature icons */
+.l-ico { width: 36px; height: 36px; padding: 7px; margin-bottom: 10px; border-radius: 10px; background: var(--accent-soft); stroke: var(--accent); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

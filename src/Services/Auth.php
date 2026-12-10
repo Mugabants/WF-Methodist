@@ -79,7 +79,7 @@ final class Auth
         $u['must_change_password'] = (bool) $u['must_change_password'];
         $u['permissions'] = Policy::permissions($u);
         $u['roles'] = Db::all(
-            'SELECT ra.id AS assignment_id, r.slug AS role, r.name AS role_name, o.id AS unit_id, o.name AS unit_name, o.code AS unit_code
+            'SELECT ra.id AS assignment_id, r.slug AS role, r.name AS role_name, r.description AS role_description, o.id AS unit_id, o.name AS unit_name, o.code AS unit_code
                FROM role_assignments ra JOIN roles r ON r.id = ra.role_id JOIN org_units o ON o.id = ra.org_unit_id
               WHERE ra.user_id = ? ORDER BY r.id',
             [$userId]

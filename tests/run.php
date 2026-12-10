@@ -1014,6 +1014,37 @@ check('files of other news cannot be fetched through a public item', $s === 404)
 check('approver can publish a submission as public', $s === 200 && in_array('Bake sale', array_column($j2['data'], 'title'), true));
 
 /* ====================================================================== */
+section('Role descriptions');
+[$s, $j] = api('GET', '/admin/roles', [], $branch());
+$desc = array_column($j['data'] ?? [], 'description', 'slug');
+check('every built-in role has a description', $s === 200 && count($desc) === count(App\Services\Setup::roles()) && !in_array(null, $desc, true) && !in_array('', $desc, true), json_encode($desc));
+check('the content approver description mentions approving', str_contains((string) ($desc['content_approver'] ?? ''), 'publishes or rejects'));
+[$s, $j] = api('GET', '/me', [], $branch());
+$mine = array_values(array_filter($j['data']['roles'] ?? [], fn ($r) => $r['role'] !== 'member'));
+check('a signed-in admin gets their own role description', $s === 200 && !empty($mine[0]['role_description']), json_encode($mine));
+
+/* ====================================================================== */
+section('Word and Excel uploads (no zip extension needed)');
+$docx = App\Services\Exporter::zip([
+    '[Content_Types].xml' => '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+    'word/document.xml' => '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>',
+]);
+[$s, $j] = api('POST', '/admin/documents', ['title' => 'Minutes', 'category_id' => (string) $docCat, 'org_unit_id' => (string) $bg], $branch(), [], ['file' => mkFile($docx, 'minutes.docx')]);
+check('a Word document uploads', $s === 201, json_encode($j));
+$xlsx = App\Services\Exporter::zip([
+    '[Content_Types].xml' => '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+    'xl/workbook.xml' => '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>',
+]);
+[$s, $j] = api('POST', '/admin/documents', ['title' => 'Budget', 'category_id' => (string) $docCat, 'org_unit_id' => (string) $bg], $branch(), [], ['file' => mkFile($xlsx, 'budget.xlsx')]);
+check('an Excel workbook uploads', $s === 201, json_encode($j));
+[$s, $j] = api('POST', '/admin/documents', ['title' => 'Fake', 'category_id' => (string) $docCat, 'org_unit_id' => (string) $bg], $branch(), [], ['file' => mkFile(App\Services\Exporter::zip(['readme.txt' => 'hello']), 'fake.docx')]);
+check('a ZIP that is not an Office file is rejected (422)', $s === 422, json_encode($j));
+[$s] = api('POST', '/admin/documents', ['title' => 'Junk', 'category_id' => (string) $docCat, 'org_unit_id' => (string) $bg], $branch(), [], ['file' => mkFile('not a zip at all', 'junk.docx')]);
+check('a non-ZIP file named .docx is rejected (422)', $s === 422);
+[$s] = api('POST', '/submissions', ['kind' => 'document', 'title' => 'Member minutes', 'category_id' => (string) $docCat], $tIn, [], ['file' => mkFile($docx, 'member.docx')]);
+check('members can submit a Word document too', $s === 201);
+
+/* ====================================================================== */
 section('File storage on Supabase (fake Storage server)');
 $stDir = "$tmp/fake-storage";
 @mkdir($stDir, 0777, true);

@@ -66,3 +66,10 @@
 @media (pointer: coarse) {
   .rail a.nav, .rail .me a, .rail .me button { min-height: var(--tap); }
 }
+
+/* Role names that explain themselves on hover, focus or tap */
+.role-tag { text-decoration: underline dotted var(--ink-2); text-underline-offset: 3px; cursor: help; border-radius: 2px; }
+.role-desc { margin-top: 2px; font-weight: 400; }
+.role-about { margin: -4px 0 12px; max-width: 60ch; min-height: 1.5em; }
+.tip { position: fixed; z-index: 1000; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; border-radius: var(--r-md);
+  background: var(--ink); color: #fff; font-size: .85rem; line-height: 1.4; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); pointer-events: none; }

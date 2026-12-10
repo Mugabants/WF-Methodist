@@ -51,6 +51,7 @@
     x: 'M6 6l12 12M18 6L6 18',
     back: 'M15 5l-7 7 7 7',
     menu: 'M4 6h16M4 12h16M4 18h16',
+    chevron: 'M9 6l6 6-6 6',
     download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
     check: 'M5 12l5 5 9-10',
     search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4',
@@ -123,7 +124,9 @@
       let res;
       try { res = await fetch('/api/v1' + path + qs(opts.query), { method, headers, body }); }
       catch (e) { throw Object.assign(new Error('Cannot reach the server. Check your connection and try again.'), { status: 0, errors: {} }); }
-      if (res.status === 401 && t && !opts.noAuthRedirect) { store.set(null); onAuthLost && onAuthLost(); }
+      // A 401 anywhere but the sign-in endpoints means the session is gone (expired, revoked, or the token was
+      // removed in another tab): forget it and send the person to sign in rather than showing an error.
+      if (res.status === 401 && !opts.noAuthRedirect && !path.startsWith('/auth/')) { store.set(null); onAuthLost && onAuthLost(); }
       return res;
     }
     async function call(method, path, opts = {}) {

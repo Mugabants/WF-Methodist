@@ -38,6 +38,18 @@ final class Setup
         'finance.publish', 'finance.export', 'documents.manage', 'reports.view', 'prayers.moderate', 'content.approve',
     ];
 
+    /** Plain-language summary of each built-in role, shown to administrators when they hover over a role. */
+    public const ROLE_DESCRIPTIONS = [
+        'super_admin' => 'Full control of the whole organisation, including changing what each role is allowed to do.',
+        'national_admin' => 'Runs the whole organisation: members, finance, news, events, documents, accounts and the list of provinces, districts and branches. Cannot change what roles are allowed to do.',
+        'provincial_admin' => 'Runs one province and everything in it: members, finance, news, events, documents and accounts, and can add or change its districts and branches.',
+        'district_admin' => 'Runs one district and its branches: members, finance, news, events, documents and accounts, and can add or change its branches.',
+        'branch_admin' => 'Runs one branch: members, finance, news, events, documents and accounts. Approves member submissions and moderates prayer requests.',
+        'content_approver' => 'Reviews the news, events and documents members submit, and publishes or rejects them. No access to members or finance.',
+        'treasurer' => 'Records and corrects payments and other finance entries, exports finance reports and can look up members. Cannot approve finance entries.',
+        'member' => 'Uses the member app: reads news, signs up for events, carries a membership card and submits items for approval.',
+    ];
+
     public static function roles(): array
     {
         $all = array_keys(self::PERMISSIONS);
@@ -87,6 +99,7 @@ final class Setup
             }
             foreach (self::roles() as $slug => [$name, $perms]) {
                 Db::exec('INSERT INTO roles(slug, name) VALUES (?,?) ON CONFLICT DO NOTHING', [$slug, $name]);
+                Db::exec('UPDATE roles SET description = ? WHERE slug = ?', [self::ROLE_DESCRIPTIONS[$slug] ?? null, $slug]);
                 $rid = (int) Db::val('SELECT id FROM roles WHERE slug = ?', [$slug]);
                 // New roles get their defaults. Existing roles keep any customisation, but permissions
                 // introduced by an upgrade are granted to the roles that have them by default.

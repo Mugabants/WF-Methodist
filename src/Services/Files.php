@@ -165,14 +165,53 @@ final class Files
         if ($ext === 'pdf' && !str_starts_with((string) file_get_contents($tmp, false, null, 0, 5), '%PDF-')) {
             throw new ApiException(422, 'The PDF file is invalid.');
         }
-        if (in_array($ext, ['docx', 'xlsx'], true)) {
-            $z = new \ZipArchive();
-            if ($z->open($tmp) !== true || $z->locateName('[Content_Types].xml') === false) {
-                throw new ApiException(422, 'The Office file is invalid.');
-            }
-            $z->close();
+        if (in_array($ext, ['docx', 'xlsx'], true) && !self::zipHasEntry($tmp, '[Content_Types].xml')) {
+            throw new ApiException(422, 'The Office file is invalid.');
         }
         return [$ext, $mime, $size, $name, $tmp];
+    }
+
+    /**
+     * Does the ZIP archive at $path list an entry called $entry? Reads the central directory directly, so it works
+     * without PHP's zip extension (often missing on Windows and on some hosts).
+     */
+    public static function zipHasEntry(string $path, string $entry): bool
+    {
+        $size = (int) @filesize($path);
+        $fh = $size >= 22 ? @fopen($path, 'rb') : false;
+        if (!$fh) {
+            return false;
+        }
+        try {
+            // End-of-central-directory record: in the last 22 bytes plus up to 64 KB of archive comment.
+            $tail = min($size, 22 + 65535);
+            fseek($fh, $size - $tail);
+            $buf = (string) fread($fh, $tail);
+            $pos = strrpos($buf, "PK\x05\x06");
+            if ($pos === false || strlen($buf) - $pos < 22) {
+                return false;
+            }
+            $eocd = unpack('ventries/Vcdsize/Vcdoffset', substr($buf, $pos + 10, 10));
+            if ($eocd['cdoffset'] + $eocd['cdsize'] > $size || $eocd['cdsize'] > 16 * 1048576) {
+                return false;
+            }
+            fseek($fh, $eocd['cdoffset']);
+            $cd = (string) fread($fh, $eocd['cdsize']);
+            $off = 0;
+            for ($i = 0; $i < $eocd['entries'] && $off + 46 <= strlen($cd); $i++) {
+                if (substr($cd, $off, 4) !== "PK\x01\x02") {
+                    return false;
+                }
+                $h = unpack('vname/vextra/vcomment', substr($cd, $off + 28, 6));
+                if (substr($cd, $off + 46, $h['name']) === $entry) {
+                    return true;
+                }
+                $off += 46 + $h['name'] + $h['extra'] + $h['comment'];
+            }
+            return false;
+        } finally {
+            fclose($fh);
+        }
     }
 
     public static function store(array $file, array $exts, int $maxBytes, string $ownerType, ?int $ownerId, ?int $userId): int

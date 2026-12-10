@@ -51,12 +51,42 @@
     return units.length ? units.slice(0, 2).join(', ') + (units.length > 2 ? ' +' + (units.length - 2) : '') : '';
   }
 
-  const roleName = () => A.me.roles.filter((r) => r.role !== 'member').map((r) => r.role_name)[0] || 'Administrator';
+  /* Tooltips: any element with data-tip shows it on hover, keyboard focus or tap. One fixed-position bubble, so
+     scrolling tables and panels cannot clip it. */
+  const tipEl = h('div', { class: 'tip', role: 'tooltip', id: 'wf-tip' });
+  tipEl.hidden = true;
+  let tipFor = null;
+  function showTip(t) {
+    if (tipFor === t && !tipEl.hidden) return;
+    tipFor = t; tipEl.textContent = t.dataset.tip; tipEl.hidden = false;
+    if (!tipEl.isConnected) document.body.appendChild(tipEl);
+    t.setAttribute('aria-describedby', 'wf-tip');
+    const r = t.getBoundingClientRect(), w = tipEl.offsetWidth, ht = tipEl.offsetHeight;
+    const x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), document.documentElement.clientWidth - w - 8);
+    let y = r.top - ht - 8; if (y < 8) y = r.bottom + 8;
+    tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
+  }
+  function hideTip() { if (tipFor) tipFor.removeAttribute('aria-describedby'); tipFor = null; tipEl.hidden = true; }
+  const tipTarget = (e) => (e.target instanceof Element ? e.target.closest('[data-tip]') : null);
+  document.addEventListener('mouseover', (e) => { const t = tipTarget(e); if (t) showTip(t); else if (tipFor && tipFor !== document.activeElement) hideTip(); });
+  document.addEventListener('focusin', (e) => { const t = tipTarget(e); t ? showTip(t) : hideTip(); });
+  document.addEventListener('focusout', hideTip);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
+  addEventListener('scroll', hideTip, true);
+  addEventListener('hashchange', hideTip);
+
+  /** A role name that explains itself on hover, focus or tap. */
+  A.roleTag = (name, description) => description
+    ? h('span', { class: 'role-tag', tabindex: '0', 'data-tip': description }, name)
+    : h('span', {}, name);
+
+  const myRole = () => A.me.roles.find((r) => r.role !== 'member');
+  const roleName = () => { const r = myRole(); return r ? A.roleTag(r.role_name, r.role_description) : 'Administrator'; };
   function accountMenu() {
     const ini = A.me.full_name.split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
     return WF.menu([h('span', { class: 'avatar', 'aria-hidden': 'true', style: 'width:28px;height:28px;font-size:.72rem' }, ini), h('span', { class: 'long' }, A.me.full_name.split(' ')[0])], 'Account menu',
       h('div', { class: 'who' }, h('b', {}, A.me.full_name), h('span', { class: 'muted' }, A.me.email), h('div', { class: 'small muted' }, roleName())),
-      [['My account', 'user', '#/account'], ['Sign out', 'logout', signOut, 'signout']]);
+      [['My account', 'user', '#/account'], ['Member app', 'home', '/app/?member'], ['Sign out', 'logout', signOut, 'signout']]);
   }
   function shell(content, title, currentHash) {
     const side = h('aside', { class: 'rail', id: 'rail', 'aria-label': 'Main navigation' },
