@@ -38,6 +38,7 @@
     ['#/announcements', 'Announcements', 'megaphone', 'announcements.manage'],
     ['#/events', 'Events', 'calendar', 'events.manage'],
     ['#/finance', 'Finance', 'coins', 'finance.view'],
+    ['#/approvals', 'Approvals', 'check', 'content.approve'],
     ['#/prayers', 'Prayer requests', 'heart', 'prayers.moderate'],
     ['#/documents', 'Documents and information', 'file', 'documents.manage'],
     ['#/organisation', 'Organisation', 'sitemap', 'org.manage'],
@@ -62,6 +63,7 @@
       WF.brandMark('Administration'),
       h('nav', {}, NAV.filter((n) => A.can(n[3])).map((n) => h('a', { class: 'nav', href: n[0], 'aria-current': currentHash.startsWith(n[0]) ? 'page' : null, onclick: closeRail },
         icon(n[2]), n[1], n[0] === '#/finance' && A.pending ? h('span', { class: 'count', 'aria-label': A.pending + ' awaiting approval' }, A.pending) : null,
+        n[0] === '#/approvals' && A.approvalsPending ? h('span', { class: 'count', 'aria-label': A.approvalsPending + ' waiting for approval' }, A.approvalsPending) : null,
         n[0] === '#/prayers' && A.prayersPending ? h('span', { class: 'count', 'aria-label': A.prayersPending + ' awaiting review' }, A.prayersPending) : null))),
       h('div', { class: 'me' }, h('div', { class: 'who' }, h('b', {}, A.me.full_name), h('span', { class: 'muted' }, roleName())),
         h('a', { href: '#/account', onclick: closeRail }, icon('user', 18), 'My account'),
@@ -138,6 +140,7 @@
       if (A.me.must_change_password) { mustChange(); return; }
       if (!A.me.permissions.length) { api.store.set(null); A.me = null; loginView('This account has no administration access. Members can use the member app.'); return; }
       if (A.can('finance.approve')) { try { A.pending = (await api.get('/admin/finance/pending-count')).data.pending; } catch (e) { A.pending = 0; } }
+      if (A.can('content.approve')) { try { A.approvalsPending = (await api.get('/admin/submissions/pending-count')).data.count; } catch (e) { A.approvalsPending = 0; } }
       if (A.can('prayers.moderate')) { try { A.prayersPending = (await api.get('/admin/prayers/pending-count')).data.count; } catch (e) { A.prayersPending = 0; } }
       if (!location.hash || location.hash === '#/login') location.hash = '#/' + ((NAV.find((n) => A.can(n[3])) || NAV[0])[0].slice(2));
       renderRoute();

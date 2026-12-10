@@ -145,7 +145,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .badge.gold { background: var(--brass-soft); color: var(--ink-2); }
 
 /* ---------- Tabs, filters ---------- */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--stone); overflow-x: auto; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--stone); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 9px 12px; font-weight: 500; color: var(--ink-2); cursor: pointer; min-height: 40px; white-space: nowrap; }
 .tabs button:hover { color: var(--ink); }
 .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }

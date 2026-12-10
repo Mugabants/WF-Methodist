@@ -16,6 +16,7 @@ Conventions:
 |---|---|
 | `schema.sql` | Base schema |
 | `schema_002_directory_prayer.sql` | Directory opt-in columns on `members`; `prayer_requests`, `prayer_support` |
+| `schema_003_submissions.sql` | `content_submissions` (news, events and documents waiting for approval) |
 
 New migrations must be named so they sort **after** `schema.sql` (for example `schema_003_*.sql`). A file starting with a digit would run before the base schema on a fresh install.
 
@@ -489,3 +490,23 @@ Generated from a migrated database.
 | user_id | INTEGER | PK, → users |
 | created_at | TEXT | required |
 
+#### `content_submissions`
+
+News, events and documents proposed by any signed-in user. Nothing here is shown to other members. On approval the server creates the real `announcements`, `events` or `documents` row for the submitter's unit and stores its id in `published_id`.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | INTEGER | PK |
+| kind | TEXT | `news`, `event` or `document` |
+| submitted_by | INTEGER | → users |
+| org_unit_id | INTEGER | → org_units; the submitter's branch, which becomes the audience |
+| title | TEXT | required |
+| body | TEXT | news text or description |
+| category | TEXT | news category |
+| location, starts_at, ends_at, capacity | | events only |
+| document_category_id | INTEGER | → document_categories; documents only |
+| attachment_id | INTEGER | → attachments (`owner_type = 'submission'` until approved, then `'document'`) |
+| status | TEXT | `pending`, `approved` or `rejected` |
+| reviewed_by, reviewed_at, review_note | | set when reviewed; a rejection must have a note |
+| published_id | INTEGER | id of the item created on approval |
+| created_at, updated_at | TEXT | |

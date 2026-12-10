@@ -60,6 +60,16 @@ The directory helps members of the same branch and district find each other. **N
 
 Only members whose membership is **active** can see the directory.
 
+### Sharing news, events and documents (More → Share)
+
+Anyone with an account can share with their branch:
+
+- **News**: a title and message. Also from the **Submit news** button on the News tab.
+- **Event**: title, start and end, place, number of places. Also from **Submit an event** on the Events tab.
+- **Document**: a PDF, Word, Excel or image file up to 15 MB. Also from **Upload a document** under Documents.
+
+Nothing is shown to anyone else until a leader approves it. **More → My submissions** shows what is waiting, published or not published (with the leader's reason). You can withdraw an item while it is still waiting. You get a notification when it is reviewed.
+
 ### Your profile (More → My profile)
 
 Update your name, phone, address and date of birth, change your photo (it appears on your card), choose your directory settings, and change your password. Changing your password signs you out on your other devices.
@@ -97,6 +107,12 @@ Write a title and message and pick a category. Mark it *urgent* if needed. Then 
 
 Create an event with a date, time, location, optional capacity and the units invited. Members invited are notified and can register. On the day, open the event to **check in** attendees, then view the **attendance report**.
 
+### Approvals
+
+Lists news, events and documents members have sent in from branches in your scope; the number next to **Approvals** in the sidebar is how many are waiting. Check the details (open documents with the download button), then **Approve and publish** or **Reject**. A rejection needs a reason, which is sent to the person so they can fix it and send it again. Approved news and events notify the branch just like ones you post yourself.
+
+To let someone approve without other admin rights, give them the **Content approver** role (see Accounts and roles).
+
 ### Prayer requests
 
 This screen appears for anyone with the *Moderate prayer requests* permission (all administrator roles by default).
@@ -132,7 +148,8 @@ Add units (provinces, districts, branches) under the units you manage, edit them
 
 ### Accounts and roles
 
-- Create login accounts for leaders and give them a **role at a unit**. A person can hold several roles at different units.
+- Create login accounts and give them a **role at a unit**. A person can hold several roles at different units. The new person gets a temporary password, shown once, which they must change at first sign-in.
+- To let someone approve member submissions, choose **Content approver** when creating the account, or open an existing account's roles and add **Content approver** at their branch (or a district, to cover every branch in it).
 - Deactivate an account to block sign-in immediately.
 - Super Administrators can change which permissions each role has.
 

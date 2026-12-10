@@ -164,6 +164,9 @@ final class Files
                     return true;
                 }
                 return $a['status'] === 'published' && Announcements::visibleToUser($owner, (int) $user['id']);
+            case 'submission':
+                $sub = Db::one('SELECT s.submitted_by, o.path FROM content_submissions s JOIN org_units o ON o.id = s.org_unit_id WHERE s.id = ?', [$owner]);
+                return $sub && ((int) $sub['submitted_by'] === (int) $user['id'] || \App\Core\Policy::canInPath($user, 'content.approve', $sub['path']));
             case 'document':
                 $d = Db::one('SELECT o.path FROM documents d JOIN org_units o ON o.id = d.org_unit_id WHERE d.attachment_id = ?', [$id]);
                 if (!$d) {

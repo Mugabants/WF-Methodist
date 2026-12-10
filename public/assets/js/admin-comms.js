@@ -194,4 +194,47 @@
       h('div', { class: 'filters row' }, WF.field('Status', status), WF.field('Audience', vis)), body);
     load();
   } });
+  /* ---------------- approvals: news, events and documents from members ---------------- */
+  A.route('/approvals', { title: 'Approvals', perm: 'content.approve', async render(box) {
+    const st = { status: 'pending', kind: '', page: 1 };
+    const status = select([['pending', 'Waiting for approval'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['', 'All']], st.status, { 'aria-label': 'Status' });
+    const kind = select([['', 'All types'], ['news', 'News'], ['event', 'Events'], ['document', 'Documents']], '', { 'aria-label': 'Type' });
+    const body = h('div');
+    const KIND = { news: 'News', event: 'Event', document: 'Document' };
+    async function refreshCount() { try { A.approvalsPending = (await api.get('/admin/submissions/pending-count')).data.count; const c = document.querySelector('a.nav[href="#/approvals"] .count'); if (c) { if (A.approvalsPending) c.textContent = A.approvalsPending; else c.remove(); } } catch (e) { /* ignore */ } }
+    async function decide(x, decision, btn) {
+      if (decision === 'approved') {
+        return busy(btn, async () => { try { await api.post('/admin/submissions/' + x.id + '/review', { decision }); toast('Published to ' + x.unit_name + '.'); load(); refreshCount(); } catch (e) { toast(e.message, 'error'); } });
+      }
+      const note = textarea({ rows: 3, maxlength: 500, placeholder: 'For example: please add the start time.' }), nf = named('note', field('Reason (sent to ' + x.submitted_by_name + ')', note)), fm = h('form', { onsubmit: (e) => e.preventDefault() }, nf);
+      modal({ title: 'Reject "' + x.title + '"?', body: [h('p', { class: 'muted' }, 'It will not be published. The person can fix it and send it again.'), fm],
+        actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Cancel'), h('button', { class: 'btn danger', onclick: (e) => busy(e.currentTarget, async () => { try { await api.post('/admin/submissions/' + x.id + '/review', { decision: 'rejected', note: note.value }); close(); toast('Rejected. The person has been told why.'); load(); refreshCount(); } catch (err) { formErr(fm, err); } }) }, 'Reject')] });
+    }
+    function details(x) {
+      if (x.kind === 'event') return h('dl', { class: 'kv small', style: 'margin:8px 0' }, h('dt', {}, 'When'), h('dd', {}, WF.dateTime(x.starts_at) + ' to ' + WF.time(x.ends_at)), x.location ? [h('dt', {}, 'Where'), h('dd', {}, x.location)] : null, x.capacity ? [h('dt', {}, 'Places'), h('dd', {}, x.capacity)] : null);
+      if (x.kind === 'document') return h('div', { class: 'row', style: 'margin:8px 0' }, h('button', { class: 'btn secondary sm', onclick: () => api.download('/attachments/' + x.attachment_id, null, x.original_name).catch((e) => toast(e.message, 'error')) }, icon('download', 16), (x.original_name || 'File') + (x.size ? ' (' + WF.bytes(x.size) + ')' : '')), h('span', { class: 'small muted' }, x.document_category));
+      return x.category ? h('div', { class: 'small muted', style: 'margin-top:4px' }, WF.cap(x.category)) : null;
+    }
+    async function load() {
+      mount(body, skeleton(4));
+      try {
+        const r = await api.get('/admin/submissions', st);
+        if (!r.data.length) { mount(body, h('div', { class: 'panel' }, empty(st.status === 'pending' ? 'Nothing waiting' : 'Nothing here', st.status === 'pending' ? 'Everything members have shared in your scope has been reviewed.' : 'No items match these filters.', null, 'check'))); return; }
+        mount(body, h('div', { class: 'stack' }, r.data.map((x) => h('article', { class: 'panel', style: 'padding:14px 16px' },
+          h('div', { class: 'row spread' }, h('div', { class: 'row', style: 'gap:8px' }, h('span', { class: 'badge info' }, KIND[x.kind]), h('b', {}, x.title)), badge(x.status === 'rejected' ? 'rejected' : x.status)),
+          h('div', { class: 'small muted', style: 'margin-top:4px' }, 'From ' + x.submitted_by_name + ' · for ' + x.unit_name + ' · ' + WF.ago(x.created_at)),
+          details(x),
+          x.body ? h('p', { style: 'white-space:pre-wrap;max-width:none;margin:8px 0' }, x.body) : null,
+          x.status === 'pending'
+            ? h('div', { class: 'row', style: 'gap:8px;margin-top:8px' }, h('button', { class: 'btn sm', onclick: (e) => decide(x, 'approved', e.currentTarget) }, icon('check', 16), 'Approve and publish'), h('button', { class: 'btn secondary sm', onclick: (e) => decide(x, 'rejected', e.currentTarget) }, 'Reject'))
+            : h('div', { class: 'small muted', style: 'margin-top:6px' }, (x.status === 'approved' ? 'Approved' : 'Rejected') + ' by ' + (x.reviewed_by_name || 'a leader') + ' ' + WF.ago(x.reviewed_at) + (x.review_note ? ': ' + x.review_note : ''))))),
+          h('div', { class: 'panel' }, pager(r.meta, (p) => { st.page = p; load(); })));
+      } catch (e) { mount(body, errorBox(e, load)); }
+    }
+    status.addEventListener('change', () => { st.status = status.value; st.page = 1; load(); });
+    kind.addEventListener('change', () => { st.kind = kind.value; st.page = 1; load(); });
+    mount(box, A.head('Approvals', 'News, events and documents that members want to share. Nothing is shown to others until you approve it.'),
+      h('div', { class: 'row', style: 'margin-bottom:14px' }, WF.field('Status', status), WF.field('Type', kind)), body);
+    load();
+  } });
 })();

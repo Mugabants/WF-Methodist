@@ -271,6 +271,26 @@ Access: **public** = no token; **signed in** = any valid token; `permission` = r
 | GET | `/api/v1/admin/prayers/pending-count` | `prayers.moderate` | Prayer::pendingCount |
 | POST | `/api/v1/admin/prayers/{id}/moderate` | `prayers.moderate` | Prayer::moderate |
 
+### Submissions (any signed-in user)
+
+Any active member, or any leader, can propose news, an event or a document for their own branch. It stays private to them and to approvers until someone with `content.approve` for that branch approves it. Items from someone who already holds `content.approve` there are published at once. A user may have at most 10 items waiting.
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| POST | `/api/v1/submissions` | signed in; active member | Submission::create. JSON for `news`/`event`; multipart with `file` for `document` |
+| GET | `/api/v1/submissions/mine` | signed in | Submission::mine |
+| DELETE | `/api/v1/submissions/{id}` | the submitter, while pending | Submission::withdraw |
+
+### Admin: approvals
+
+Grant the **Content approver** role (only `content.approve`) to let someone approve without giving them any other admin rights. Branch and higher administrators hold it already.
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/admin/submissions` | `content.approve` | Submission::adminList (`status`, `kind` filters) |
+| GET | `/api/v1/admin/submissions/pending-count` | `content.approve` | Submission::pendingCount |
+| POST | `/api/v1/admin/submissions/{id}/review` | `content.approve` | Submission::review. `{"decision":"approved"}` or `{"decision":"rejected","note":"..."}` |
+
 ### Admin: documents, reports, audit
 
 | Method | Path | Access | Handler |

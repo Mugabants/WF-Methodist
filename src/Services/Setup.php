@@ -29,12 +29,13 @@ final class Setup
         'reports.view' => 'View analytics dashboard',
         'audit.view' => 'View audit logs',
         'prayers.moderate' => 'Moderate prayer requests in scope',
+        'content.approve' => 'Approve news, events and documents submitted by members',
     ];
 
     private const UNIT_ADMIN = [
         'members.view', 'members.manage', 'members.import', 'members.export', 'users.manage', 'announcements.manage',
         'events.manage', 'events.checkin', 'finance.view', 'finance.record', 'finance.approve', 'finance.correct',
-        'finance.publish', 'finance.export', 'documents.manage', 'reports.view', 'prayers.moderate',
+        'finance.publish', 'finance.export', 'documents.manage', 'reports.view', 'prayers.moderate', 'content.approve',
     ];
 
     public static function roles(): array
@@ -46,6 +47,7 @@ final class Setup
             'provincial_admin' => ['Provincial Administrator', [...self::UNIT_ADMIN, 'org.manage']],
             'district_admin' => ['District Administrator', [...self::UNIT_ADMIN, 'org.manage']],
             'branch_admin' => ['Branch Administrator', self::UNIT_ADMIN],
+            'content_approver' => ['Content approver', ['content.approve']],
             'treasurer' => ['Treasurer', ['members.view', 'finance.view', 'finance.record', 'finance.correct', 'finance.export', 'reports.view']],
             'member' => ['General Member', []],
         ];

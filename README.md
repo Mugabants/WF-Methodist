@@ -31,12 +31,12 @@ php -S localhost:8080 -t public public/index.php
 | [API documentation](docs/API_DOCUMENTATION.md) | Authentication, conventions, errors, every endpoint |
 | [Architecture](docs/ARCHITECTURE.md) | Request lifecycle, scoped authorisation model, domain rules, frontend |
 | [Database design](docs/DATABASE_DESIGN.md) | Migrations, entity overview, integrity triggers, table reference |
-| [Testing report](docs/TESTING_REPORT.md) | What the 241 backend checks cover, browser tests, known limits |
+| [Testing report](docs/TESTING_REPORT.md) | What the 277 backend checks cover, browser tests, known limits |
 
 ## Tests
 
 ```sh
-php tests/run.php        # backend: 241 checks, throwaway database
+php tests/run.php        # backend: 277 checks, throwaway database
 ```
 
 Browser tests (Playwright) are in `tests/e2e/`.

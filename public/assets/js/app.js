@@ -126,7 +126,7 @@
       mount(list, skeleton(4));
       try { const r = await api.get('/feed', st); mount(list, r.data.length ? [r.data.map(annItem), pager(r.meta, (p) => { st.page = p; load(); })] : empty('Nothing here', st.category ? 'No announcements in this category.' : 'Announcements for your branch will appear here.', null, 'megaphone')); } catch (e) { mount(list, errorBox(e, load)); }
     }
-    mount(box, chips, list); load();
+    mount(box, h('div', { class: 'row spread' }, chips, shareBtn('news', 'Submit news')), list); load();
   } });
   route('/news/:id', { title: 'Announcement', back: '#/news', async render(box, p) {
     const a = (await api.get('/feed/' + p.id)).data; refreshUnread();
@@ -147,7 +147,7 @@
       return h('article', { class: 'card-m' }, h('div', { class: 'row', style: 'flex-wrap:nowrap;align-items:flex-start' }, evDate(e.starts_at), h('div', {}, h('h3', { style: 'margin:0' }, e.title), h('div', { class: 'small muted' }, WF.dateTime(e.starts_at) + ' to ' + WF.time(e.ends_at)), e.location ? h('div', { class: 'small' }, e.location) : null)),
         e.description ? h('p', { style: 'margin-top:10px;white-space:pre-wrap' }, e.description) : null, h('div', { class: 'row spread', style: 'margin-top:8px' }, h('span', { class: 'small muted' }, e.registered + ' registered' + (e.capacity ? ' of ' + e.capacity : '')), reg ? h('span', { class: 'badge ok' }, 'Registered') : null), h('div', { class: 'm-btn-row', style: 'margin-top:10px' }, act));
     }
-    mount(box, r.data.length ? Object.entries(groups).map(([k, list]) => h('div', {}, h('h2', { class: 'monthhead' }, k), h('div', { class: 'stack' }, list.map(card)))) : h('div', { class: 'card-m' }, empty('No upcoming events', 'When an event is planned for you, it will show here.', null, 'calendar')), h('p', {}, h('a', { href: '#/events/history' }, 'My event history')));
+    mount(box, h('div', { class: 'row spread' }, h('a', { href: '#/events/history', class: 'small' }, 'My event history'), shareBtn('event', 'Submit an event')), r.data.length ? Object.entries(groups).map(([k, list]) => h('div', {}, h('h2', { class: 'monthhead' }, k), h('div', { class: 'stack' }, list.map(card)))) : h('div', { class: 'card-m' }, empty('No upcoming events', 'When an event is planned for you, it will show here.', null, 'calendar')));
   } });
   route('/events/history', { title: 'My events', back: '#/events', async render(box) {
     const r = (await api.get('/events/history')).data;
@@ -170,7 +170,7 @@
   /* ---------------- more ---------------- */
   route('/more', { title: 'More', async render(box) {
     const link = (href, label, ic, sub) => h('a', { class: 'item', href }, icon(ic, 24), h('div', {}, h('h4', {}, label), sub ? h('p', {}, sub) : null));
-    mount(box, h('div', { class: 'card-m m-list' }, link('#/prayers', 'Prayer requests', 'heart', 'Share a request and pray for one another'), link('#/directory', 'Member directory', 'users', 'Find members who chose to be listed'), link('#/summaries', 'Financial summaries', 'coins', 'Totals published by your leaders'), link('#/documents', 'Documents', 'file', 'Constitution, policies, newsletters'), link('#/info', 'About the Federation', 'info', 'History, vision, mission and contacts'), link('#/leadership', 'Leadership', 'sitemap', 'Who leads at each level'), link('#/profile', 'My profile', 'user', 'Details, photo and password')),
+    mount(box, h('div', { class: 'card-m m-list' }, link('#/share', 'Share news, an event or a document', 'plus', 'A leader approves it before your branch sees it'), link('#/submissions', 'My submissions', 'inbox', 'See what is waiting for approval'), link('#/prayers', 'Prayer requests', 'heart', 'Share a request and pray for one another'), link('#/directory', 'Member directory', 'users', 'Find members who chose to be listed'), link('#/summaries', 'Financial summaries', 'coins', 'Totals published by your leaders'), link('#/documents', 'Documents', 'file', 'Constitution, policies, newsletters'), link('#/info', 'About the Federation', 'info', 'History, vision, mission and contacts'), link('#/leadership', 'Leadership', 'sitemap', 'Who leads at each level'), link('#/profile', 'My profile', 'user', 'Details, photo and password')),
       h('div', { class: 'signout-row' }, h('button', { class: 'btn secondary block', onclick: signOut }, icon('logout', 18), 'Sign out')));
   } });
   async function signOut() { try { await api.post('/auth/logout'); } catch (e) { /* ignore */ } api.store.set(null); S.me = null; location.hash = '#/login'; }
@@ -186,7 +186,7 @@
     const sel = select([['', 'All categories'], ...cats.map((c) => [c.id, c.name])], '', { 'aria-label': 'Category' });
     async function load() { mount(list, skeleton(3)); try { const r = await api.get('/documents', st); mount(list, r.data.length ? [r.data.map((d) => h('div', { class: 'item' }, icon('file', 24), h('div', { class: 'grow' }, h('h4', {}, d.title), d.description ? h('p', {}, d.description) : null, h('div', { class: 'small muted' }, d.category + ' · ' + WF.bytes(d.size)), h('button', { class: 'btn secondary sm', style: 'margin-top:8px', onclick: () => api.download('/attachments/' + d.attachment_id, null, d.original_name).catch((e) => toast(e.message, 'error')) }, icon('download', 16), 'Download')))), pager(r.meta, (p) => { st.page = p; load(); })] : empty('No documents', 'Documents shared with you will appear here.', null, 'file')); } catch (e) { mount(list, errorBox(e, load)); } }
     sel.addEventListener('change', () => { st.category_id = sel.value; st.page = 1; load(); });
-    mount(box, h('div', { class: 'field' }, h('label', {}, 'Category'), sel), list); load();
+    mount(box, h('div', { class: 'row spread', style: 'align-items:flex-end' }, h('div', { class: 'field grow', style: 'margin:0' }, h('label', {}, 'Category'), sel), shareBtn('document', 'Upload a document')), list); load();
   } });
   route('/info', { title: 'About the Federation', back: '#/more', async render(box) {
     const r = (await api.get('/info')).data;
@@ -270,10 +270,77 @@
     mount(box, head, list); load();
   } });
 
+  /* ---------------- sharing news, events and documents ---------------- */
+  const KIND_LABEL = { news: 'News', event: 'Event', document: 'Document' };
+  const shareBtn = (kind, label) => h('a', { class: 'btn secondary sm', href: '#/share?kind=' + kind }, icon('plus', 16), label);
+  route('/share', { title: 'Share with your branch', back: '#/more', async render(box) {
+    const qp = new URLSearchParams(location.hash.split('?')[1] || '');
+    const st = { kind: ['news', 'event', 'document'].includes(qp.get('kind')) ? qp.get('kind') : 'news' };
+    const formBox = h('div'), head = h('div');
+    let cats = null;
+    async function draw() {
+      head.replaceChildren(tabs([['news', 'News'], ['event', 'Event'], ['document', 'Document']], st.kind, (v) => { st.kind = v; draw(); }, 'What are you sharing?'));
+      const f = { title: input({ maxlength: 160 }) }, fields = [named('title', field('Title', f.title))];
+      if (st.kind === 'news') {
+        f.body = WF.textarea({ rows: 6, maxlength: 10000 }); f.category = select(CATS.map((c) => [c, WF.cap(c)]), 'general');
+        fields.push(named('body', field('Message', f.body)), named('category', field('Category', f.category)));
+      } else if (st.kind === 'event') {
+        f.starts_at = input({ type: 'datetime-local' }); f.ends_at = input({ type: 'datetime-local' }); f.location = input({ maxlength: 200 });
+        f.capacity = input({ type: 'number', min: 1, inputmode: 'numeric' }); f.body = WF.textarea({ rows: 4, maxlength: 10000 });
+        f.starts_at.addEventListener('change', () => { if (!f.ends_at.value && f.starts_at.value) { const d = new Date(f.starts_at.value); d.setHours(d.getHours() + 2); f.ends_at.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); } });
+        fields.push(named('starts_at', field('Starts', f.starts_at)), named('ends_at', field('Ends', f.ends_at)), named('location', field('Place (optional)', f.location)),
+          named('capacity', field('Places available (optional)', f.capacity, { hint: 'Leave empty if there is no limit.' })), named('body', field('Details (optional)', f.body)));
+      } else {
+        if (!cats) cats = (await api.get('/document-categories')).data;
+        f.category_id = select(cats.map((c) => [c.id, c.name]), cats[0] && cats[0].id); f.body = input({ maxlength: 500 });
+        f.file = h('input', { type: 'file', class: 'input', accept: '.pdf,.docx,.xlsx,.png,.jpg,.jpeg' });
+        fields.push(named('category_id', field('Category', f.category_id)), named('file', field('File', f.file, { hint: 'PDF, Word, Excel or an image. Up to 15 MB.' })), named('body', field('Short description (optional)', f.body)));
+      }
+      const fm = h('form', { novalidate: true, onsubmit: (e) => e.preventDefault() }, fields,
+        h('p', { class: 'small muted' }, 'A leader checks everything before it is shown to your branch. You will get a notification when it is published.'),
+        h('button', { class: 'btn block', type: 'submit', onclick: (e) => busy(e.currentTarget, async () => {
+          try {
+            let r;
+            if (st.kind === 'document') {
+              if (!f.file.files[0]) { WF.showErrors(fm, { file: ['Choose a file to upload.'] }); return; }
+              const fd = new FormData(); fd.append('kind', 'document'); fd.append('title', f.title.value); fd.append('category_id', f.category_id.value); fd.append('body', f.body.value); fd.append('file', f.file.files[0]);
+              r = await api.upload('/submissions', fd);
+            } else {
+              const b = { kind: st.kind, title: f.title.value, body: f.body.value || null };
+              if (st.kind === 'news') b.category = f.category.value;
+              else Object.assign(b, { starts_at: WF.fromInputDT(f.starts_at.value), ends_at: WF.fromInputDT(f.ends_at.value), location: f.location.value || null, capacity: f.capacity.value ? Number(f.capacity.value) : null });
+              r = await api.post('/submissions', b);
+            }
+            toast(r.data.status === 'approved' ? 'Published.' : 'Sent for approval.');
+            location.hash = '#/submissions';
+          } catch (x) { showErr(fm, x); }
+        }) }, st.kind === 'document' ? 'Upload for approval' : 'Send for approval'));
+      mount(formBox, h('div', { class: 'card-m' }, fm));
+    }
+    mount(box, head, formBox); draw();
+  } });
+  route('/submissions', { title: 'My submissions', back: '#/more', async render(box) {
+    const st = { page: 1 }, list = h('div', { class: 'card-m' });
+    const STATUS = { pending: ['warn', 'Waiting for approval'], approved: ['ok', 'Published'], rejected: ['bad', 'Not published'] };
+    async function load() {
+      mount(list, skeleton(3));
+      try {
+        const r = await api.get('/submissions/mine', st);
+        mount(list, r.data.length ? [r.data.map((x) => h('div', { class: 'item' }, h('div', { class: 'grow' },
+          h('div', { class: 'row spread', style: 'gap:8px' }, h('h4', {}, x.title), h('span', { class: 'badge ' + STATUS[x.status][0] }, STATUS[x.status][1])),
+          h('p', {}, KIND_LABEL[x.kind] + ' · sent ' + WF.ago(x.created_at) + (x.reviewed_at ? ' · reviewed ' + WF.ago(x.reviewed_at) : '')),
+          x.status === 'rejected' && x.review_note ? h('div', { class: 'alert warn', style: 'margin:8px 0 0' }, x.review_note) : null,
+          x.status === 'pending' ? h('button', { class: 'btn ghost sm', style: 'margin-top:6px;padding-left:0', onclick: () => confirmDialog({ title: 'Withdraw this item?', message: 'It will be deleted and not sent for approval.', confirmLabel: 'Withdraw', danger: true, onConfirm: async () => { await api.del('/submissions/' + x.id); toast('Withdrawn.'); load(); } }) }, 'Withdraw') : null))),
+          pager(r.meta, (p) => { st.page = p; load(); })] : empty('Nothing shared yet', 'News, events and documents you send for approval appear here.', h('a', { class: 'btn', href: '#/share' }, 'Share something'), 'inbox'));
+      } catch (e) { mount(list, errorBox(e, load)); }
+    }
+    mount(box, h('div', { class: 'row spread' }, h('span', { class: 'small muted' }, 'Items wait for a leader to approve them.'), h('a', { class: 'btn sm', href: '#/share' }, icon('plus', 16), 'Share')), list); load();
+  } });
+
   /* ---------------- notifications ---------------- */
   route('/notifications', { title: 'Notifications', back: '#/home', async render(box) {
     const r = await api.get('/notifications', { per_page: 50 });
-    const open = async (n) => { try { await api.post('/notifications/' + n.id + '/read'); } catch (e) { /* ignore */ } let d = {}; try { d = JSON.parse(n.data_json || '{}'); } catch (e) { /* ignore */ } location.hash = d.announcement_id ? '#/news/' + d.announcement_id : d.event_id ? '#/events' : d.prayer_id ? '#/prayers?tab=mine' : '#/home'; };
+    const open = async (n) => { try { await api.post('/notifications/' + n.id + '/read'); } catch (e) { /* ignore */ } let d = {}; try { d = JSON.parse(n.data_json || '{}'); } catch (e) { /* ignore */ } location.hash = d.announcement_id ? '#/news/' + d.announcement_id : d.event_id ? '#/events' : d.prayer_id ? '#/prayers?tab=mine' : d.submission_id ? '#/submissions' : '#/home'; };
     mount(box, r.data.length ? h('div', { class: 'card-m' }, h('div', { class: 'row spread' }, h('span', { class: 'small muted' }, r.meta.unread + ' unread'), r.meta.unread ? h('button', { class: 'btn ghost sm', onclick: async () => { await api.post('/notifications/read-all'); S.unread = 0; render(); } }, 'Mark all as read') : null),
       r.data.map((n) => h('button', { class: 'item', style: 'width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--stone);cursor:pointer', onclick: () => open(n) }, h('span', { class: 'unread' + (n.read_at ? ' read' : '') }), h('div', {}, h('h4', {}, n.title), n.body ? h('p', {}, n.body) : null, h('div', { class: 'small muted', style: 'margin-top:4px' }, WF.ago(n.created_at)))))) : h('div', { class: 'card-m' }, empty('No notifications', 'You are all caught up.', null, 'bell')));
   } });

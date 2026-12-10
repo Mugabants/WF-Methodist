@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use App\Controllers\{AuthController, CommsController, ContentController, DirectoryController, EventController, FinanceController, MemberController, OrgController, PrayerController, ReportController, UserController};
+use App\Controllers\{AuthController, CommsController, ContentController, DirectoryController, EventController, FinanceController, MemberController, OrgController, PrayerController, ReportController, SubmissionController, UserController};
 use App\Core\Router;
 
 return function (Router $r): void {
@@ -54,6 +54,11 @@ return function (Router $r): void {
     $r->add('DELETE', '/prayers/{id}/pray', [PrayerController::class, 'unpray']);
     $r->add('POST', '/prayers/{id}/answered', [PrayerController::class, 'answered']);
     $r->add('DELETE', '/prayers/{id}', [PrayerController::class, 'destroy']);
+
+    // Submissions: any signed-in user proposes news, an event or a document; an approver publishes it
+    $r->add('POST', '/submissions', [SubmissionController::class, 'create'], ['limit' => ['submission-create', 30, 3600]]);
+    $r->add('GET', '/submissions/mine', [SubmissionController::class, 'mine']);
+    $r->add('DELETE', '/submissions/{id}', [SubmissionController::class, 'withdraw']);
 
     // Admin: organisation
     $r->add('GET', '/admin/units', [OrgController::class, 'units']);
@@ -124,6 +129,11 @@ return function (Router $r): void {
     $r->add('GET', '/admin/prayers', [PrayerController::class, 'adminList'], ['perm' => 'prayers.moderate']);
     $r->add('GET', '/admin/prayers/pending-count', [PrayerController::class, 'pendingCount'], ['perm' => 'prayers.moderate']);
     $r->add('POST', '/admin/prayers/{id}/moderate', [PrayerController::class, 'moderate'], ['perm' => 'prayers.moderate']);
+
+    // Admin: approving member submissions
+    $r->add('GET', '/admin/submissions', [SubmissionController::class, 'adminList'], ['perm' => 'content.approve']);
+    $r->add('GET', '/admin/submissions/pending-count', [SubmissionController::class, 'pendingCount'], ['perm' => 'content.approve']);
+    $r->add('POST', '/admin/submissions/{id}/review', [SubmissionController::class, 'review'], ['perm' => 'content.approve']);
 
     // Admin: documents, reports, audit
     $r->add('POST', '/admin/documents', [ContentController::class, 'upload'], ['perm' => 'documents.manage']);

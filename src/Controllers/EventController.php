@@ -7,7 +7,7 @@ use App\Core\{ApiException, Audit, Db, Policy, Push, Request, Response, Validato
 
 final class EventController extends BaseController
 {
-    private function ev(int $id): array
+    private static function ev(int $id): array
     {
         $e = Db::one('SELECT e.*, o.path AS owner_path FROM events e JOIN org_units o ON o.id = e.owner_unit_id WHERE e.id = ?', [$id]);
         if (!$e) {
@@ -109,9 +109,9 @@ final class EventController extends BaseController
         return $this->ok(['id' => $id], 201);
     }
 
-    private function notifyAudience(int $eventId, string $title, string $type): void
+    public static function notifyAudience(int $eventId, string $title, string $type): void
     {
-        $e = $this->ev($eventId);
+        $e = self::ev($eventId);
         $uids = array_column(Db::all(
             "SELECT DISTINCT m.user_id FROM event_targets t JOIN org_units tu ON tu.id = t.org_unit_id
                JOIN org_units mu ON mu.path LIKE tu.path || '%' JOIN members m ON m.org_unit_id = mu.id AND m.status = 'active' AND m.user_id IS NOT NULL
