@@ -6,3 +6,7 @@ storage/logs/*
 !storage/uploads/.gitkeep
 .claude/settings.local.json
 .vercel
+
+.vercel
+.env*
+!.env.example
