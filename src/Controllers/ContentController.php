@@ -95,7 +95,7 @@ final class ContentController extends BaseController
             Audit::log($r->user, 'document.deleted', 'document', (int) $d['id'], ['title' => $d['title']], null);
         });
         if ($att) {
-            @unlink(Files::path($att));
+            Files::delete($att);
         }
         return $this->ok(['id' => (int) $d['id']]);
     }

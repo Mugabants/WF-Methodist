@@ -96,7 +96,7 @@ final class SubmissionController extends BaseController
             Audit::log($r->user, 'submission.withdrawn', 'submission', (int) $s['id'], ['title' => $s['title']], null);
         });
         if ($att) {
-            @unlink(Files::path($att));
+            Files::delete($att);
         }
         return $this->ok(['id' => (int) $s['id']]);
     }

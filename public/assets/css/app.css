@@ -6,8 +6,8 @@ body.member:has(.m-nav) { padding-bottom: calc(64px + env(safe-area-inset-bottom
 .m-top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 4px; padding: calc(8px + env(safe-area-inset-top)) 8px 8px 16px; background: var(--paper); border-bottom: 1px solid var(--stone); }
 .m-top h1 { font-size: 1.05rem; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m-top .icon-btn { position: relative; color: var(--ink); }
-.m-top .dot { position: absolute; top: 4px; right: 3px; min-width: 17px; height: 17px; border-radius: 9px; background: var(--accent); color: #fff; font-size: .68rem; font-weight: 700; display: grid; place-items: center; padding: 0 4px; }
-.m-top .back { background: none; border: 0; color: var(--ink); min-width: 40px; min-height: 40px; margin-left: -10px; display: grid; place-items: center; cursor: pointer; border-radius: var(--r-md); }
+.m-top .dot { position: absolute; top: 3px; right: 2px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: .72rem; font-weight: 700; display: grid; place-items: center; padding: 0 4px; }
+.m-top .back { background: none; border: 0; color: var(--ink); min-width: var(--tap); min-height: var(--tap); margin-left: -10px; display: grid; place-items: center; cursor: pointer; border-radius: var(--r-md); }
 .m-top .back:hover { background: var(--pearl); }
 .m-top .menu-pop { right: 0; }
 
@@ -26,7 +26,7 @@ body.member:has(.m-nav) { padding-bottom: calc(64px + env(safe-area-inset-bottom
 .card-m h3 { margin-bottom: 4px; }
 .sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 2px; }
 .sec-head h2, .sec-head h3 { margin: 0; font-size: .98rem; }
-.sec-head a { font-size: .85rem; text-decoration: none; }
+.sec-head a { font-size: .9rem; font-weight: 500; text-decoration: none; padding: 12px 10px; margin: -12px -10px; } /* bigger hit area, same layout */
 .greet { padding: 4px 2px 0; }
 .greet h2 { margin: 0; font-size: 1.3rem; }
 .greet p { margin: 2px 0 0; color: var(--ink-2); font-size: .9rem; }
@@ -43,7 +43,7 @@ a.item:hover h4 { color: var(--accent); }
 .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .datebox { flex: none; width: 48px; text-align: center; border: 1px solid var(--stone); border-radius: var(--r-md); padding: 5px 0; line-height: 1.1; background: var(--paper); }
 .datebox b { display: block; font-size: 1.15rem; font-weight: 600; }
-.datebox span { font-size: .68rem; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); font-weight: 600; }
+.datebox span { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); font-weight: 600; }
 .monthhead { color: var(--ink-2); margin: 18px 0 8px; font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 
 /* Membership card */
@@ -85,3 +85,9 @@ body.member .avatar { display: inline-grid; place-items: center; border-radius: 
 /* Keep toasts clear of the bottom navigation */
 body.member .toasts { bottom: calc(72px + env(safe-area-inset-bottom)); }
 @media (min-width: 760px) { body.member .toasts { bottom: 16px; } }
+
+/* Touch devices: chips and inline text links get full-size hit areas */
+@media (pointer: coarse) {
+  .chip { min-height: var(--tap); }
+  .m-main a.small { display: inline-flex; align-items: center; min-height: var(--tap); }
+}

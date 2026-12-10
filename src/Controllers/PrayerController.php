@@ -65,7 +65,7 @@ final class PrayerController extends BaseController
     public function pray(Request $r): Response
     {
         $p = $this->wallItem($r);
-        Db::exec('INSERT OR IGNORE INTO prayer_support(prayer_id, user_id, created_at) VALUES (?,?,?)', [$p['id'], $r->user['id'], Db::now()]);
+        Db::exec('INSERT INTO prayer_support(prayer_id, user_id, created_at) VALUES (?,?,?) ON CONFLICT DO NOTHING', [$p['id'], $r->user['id'], Db::now()]);
         return $this->ok($this->counts((int) $p['id'], (int) $r->user['id']));
     }
 

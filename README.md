@@ -1,6 +1,6 @@
 # WFMUCW Management System
 
-Member app (`/app/`), administration dashboard (`/admin/`) and REST API (`/api/v1`) for the World Federation of Methodist and Uniting Church Women. PHP 8.3+, SQLite, no third-party packages.
+Landing page (`/`), member app (`/app/`), administration dashboard (`/admin/`) and REST API (`/api/v1`) for the World Federation of Methodist and Uniting Church Women. PHP 8.3+, SQLite or Postgres (Supabase), no third-party packages. Runs on a classic PHP server or on Vercel.
 
 Features:
 - Members and membership cards with QR verification
@@ -26,17 +26,18 @@ php -S localhost:8080 -t public public/index.php
 
 | Guide | |
 |---|---|
+| [Deploy on Vercel with Supabase](docs/DEPLOY_VERCEL_SUPABASE.md) | Supabase database and storage, Vercel project, environment variables, limits |
 | [Deployment guide](docs/DEPLOYMENT_GUIDE.md) | Local setup, production install, web server, cron, backups, upgrades, security checklist |
 | [User guide](docs/USER_GUIDE.md) | Member app and administration dashboard, screen by screen |
 | [API documentation](docs/API_DOCUMENTATION.md) | Authentication, conventions, errors, every endpoint |
 | [Architecture](docs/ARCHITECTURE.md) | Request lifecycle, scoped authorisation model, domain rules, frontend |
 | [Database design](docs/DATABASE_DESIGN.md) | Migrations, entity overview, integrity triggers, table reference |
-| [Testing report](docs/TESTING_REPORT.md) | What the 308 backend checks cover, browser tests, known limits |
+| [Testing report](docs/TESTING_REPORT.md) | What the 318 backend checks cover, browser tests, known limits |
 
 ## Tests
 
 ```sh
-php tests/run.php        # backend: 308 checks, throwaway database
+php tests/run.php        # backend: 318 checks, throwaway database
 ```
 
 Browser tests (Playwright) are in `tests/e2e/`.

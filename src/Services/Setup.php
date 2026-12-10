@@ -58,7 +58,9 @@ final class Setup
         $pdo = Db::pdo();
         $pdo->exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
         $applied = [];
-        foreach (glob(APP_ROOT . '/database/*.sql') ?: [] as $file) {
+        // Same file names in both folders, so the migrations table means the same thing on either database.
+        $dir = Db::isPg() ? APP_ROOT . '/database/pgsql' : APP_ROOT . '/database';
+        foreach (glob($dir . '/*.sql') ?: [] as $file) {
             $name = basename($file);
             if (Db::one('SELECT 1 FROM migrations WHERE name = ?', [$name])) {
                 continue;
@@ -75,38 +77,38 @@ final class Setup
     {
         Db::tx(function () {
             foreach ([['National', 1], ['Province', 2], ['District', 3], ['Branch', 4]] as [$n, $rank]) {
-                Db::exec('INSERT OR IGNORE INTO org_unit_types(name, level_rank) VALUES (?,?)', [$n, $rank]);
+                Db::exec('INSERT INTO org_unit_types(name, level_rank) VALUES (?,?) ON CONFLICT DO NOTHING', [$n, $rank]);
             }
             $added = [];
             foreach (self::PERMISSIONS as $name => $desc) {
-                if (Db::exec('INSERT OR IGNORE INTO permissions(name, description) VALUES (?,?)', [$name, $desc])) {
+                if (Db::exec('INSERT INTO permissions(name, description) VALUES (?,?) ON CONFLICT DO NOTHING', [$name, $desc])) {
                     $added[$name] = true;
                 }
             }
             foreach (self::roles() as $slug => [$name, $perms]) {
-                Db::exec('INSERT OR IGNORE INTO roles(slug, name) VALUES (?,?)', [$slug, $name]);
+                Db::exec('INSERT INTO roles(slug, name) VALUES (?,?) ON CONFLICT DO NOTHING', [$slug, $name]);
                 $rid = (int) Db::val('SELECT id FROM roles WHERE slug = ?', [$slug]);
                 // New roles get their defaults. Existing roles keep any customisation, but permissions
                 // introduced by an upgrade are granted to the roles that have them by default.
                 $fresh = !Db::val('SELECT COUNT(*) FROM permission_role WHERE role_id = ?', [$rid]);
                 foreach ($perms as $p) {
                     if ($fresh || isset($added[$p])) {
-                        Db::exec('INSERT OR IGNORE INTO permission_role(role_id, permission_id) SELECT ?, id FROM permissions WHERE name = ?', [$rid, $p]);
+                        Db::exec('INSERT INTO permission_role(role_id, permission_id) SELECT ?, id FROM permissions WHERE name = ? ON CONFLICT DO NOTHING', [$rid, $p]);
                     }
                 }
             }
             foreach (['Membership subscription', 'Donation', 'Contribution', 'Fundraising', 'Other income'] as $c) {
-                Db::exec("INSERT OR IGNORE INTO financial_categories(name, direction) VALUES (?, 'income')", [$c]);
+                Db::exec("INSERT INTO financial_categories(name, direction) VALUES (?, 'income') ON CONFLICT DO NOTHING", [$c]);
             }
             foreach (['Event costs', 'Administration', 'Travel', 'Outreach and charity', 'Printing and communication', 'Other expense'] as $c) {
-                Db::exec("INSERT OR IGNORE INTO financial_categories(name, direction) VALUES (?, 'expense')", [$c]);
+                Db::exec("INSERT INTO financial_categories(name, direction) VALUES (?, 'expense') ON CONFLICT DO NOTHING", [$c]);
             }
             foreach (['Constitution', 'Policies', 'Newsletters', 'Publications', 'Forms', 'Other'] as $i => $c) {
-                Db::exec('INSERT OR IGNORE INTO document_categories(name, sort_order) VALUES (?,?)', [$c, $i]);
+                Db::exec('INSERT INTO document_categories(name, sort_order) VALUES (?,?) ON CONFLICT DO NOTHING', [$c, $i]);
             }
             $pages = ['history' => 'Our history', 'vision' => 'Vision', 'mission' => 'Mission', 'objectives' => 'Objectives', 'contact' => 'Contact information'];
             foreach ($pages as $k => $t) {
-                Db::exec('INSERT OR IGNORE INTO org_info(page_key, title, body, updated_at) VALUES (?,?,?,?)',
+                Db::exec('INSERT INTO org_info(page_key, title, body, updated_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING',
                     [$k, $t, 'Content to be supplied by the organisation.', Db::now()]);
             }
             if (!Db::val('SELECT COUNT(*) FROM org_units')) {
@@ -133,7 +135,7 @@ final class Setup
     {
         $v = \App\Core\Validator::validate(['email' => $email, 'password' => $password, 'name' => $name],
             ['email' => 'required|email', 'password' => 'required|password', 'name' => 'required|string|max:120']);
-        if (Db::one('SELECT 1 FROM users WHERE email = ?', [$v['email']])) {
+        if (Db::one('SELECT 1 FROM users WHERE lower(email) = lower(?)', [$v['email']])) {
             throw new ApiException(422, 'A user with that email already exists.');
         }
         return Db::tx(function () use ($v) {
@@ -177,7 +179,7 @@ final class Setup
             $walk($tree, $nat, 0);
         });
         $make = function (string $email, string $first, string $last, string $unitCode, ?string $role, string $status = 'active') use ($units, $password) {
-            if (Db::one('SELECT id FROM users WHERE email = ?', [$email])) {
+            if (Db::one('SELECT id FROM users WHERE lower(email) = lower(?)', [$email])) {
                 return;
             }
             $uid = Db::insert('users', ['email' => $email, 'full_name' => "$first $last", 'password_hash' => Auth::hash($password)]);
@@ -189,7 +191,7 @@ final class Setup
             }
         };
         $make('dev.national@example.test', 'Nomsa', 'Dube', 'DVPN', null);
-        Db::exec('DELETE FROM role_assignments WHERE user_id = (SELECT id FROM users WHERE email = ?)', ['dev.national@example.test']);
+        Db::exec('DELETE FROM role_assignments WHERE user_id = (SELECT id FROM users WHERE lower(email) = lower(?))', ['dev.national@example.test']);
         Db::insert('role_assignments', ['user_id' => Db::val("SELECT id FROM users WHERE email = 'dev.national@example.test'"), 'role_id' => Db::val("SELECT id FROM roles WHERE slug = 'national_admin'"), 'org_unit_id' => $nat]);
         $make('dev.provincial@example.test', 'Tendai', 'Moyo', 'DVPN', 'provincial_admin');
         $make('dev.district@example.test', 'Ruth', 'Ncube', 'DVDA', 'district_admin');

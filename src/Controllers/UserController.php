@@ -24,7 +24,7 @@ final class UserController extends BaseController
     {
         [$scope, $sp] = Policy::scopeWhere($r->user, 'users.manage', 'o.path');
         $sql = "SELECT u.id, u.email, u.full_name, u.is_active, u.last_login_at, o.name AS unit_name, o.id AS unit_id,
-                       (SELECT GROUP_CONCAT(ro.name, ', ') FROM role_assignments ra JOIN roles ro ON ro.id = ra.role_id WHERE ra.user_id = u.id AND ro.slug <> 'member') AS roles
+                       (SELECT " . Db::concatAgg('ro.name') . " FROM role_assignments ra JOIN roles ro ON ro.id = ra.role_id WHERE ra.user_id = u.id AND ro.slug <> 'member') AS roles
                   FROM users u JOIN members m ON m.user_id = u.id JOIN org_units o ON o.id = m.org_unit_id WHERE $scope";
         $params = $sp;
         if ($q = $r->q('q')) {
@@ -43,7 +43,7 @@ final class UserController extends BaseController
             'phone' => 'sometimes|nullable|string|max:40', 'org_unit_id' => 'required|int', 'role' => 'sometimes|nullable|string|max:40',
         ]);
         $unit = $this->requireUnitIn($r->user, 'users.manage', $v['org_unit_id']);
-        if (Db::one('SELECT 1 FROM users WHERE email = ?', [$v['email']])) {
+        if (Db::one('SELECT 1 FROM users WHERE lower(email) = lower(?)', [$v['email']])) {
             throw new ApiException(422, 'Validation failed', ['email' => ['An account with this email already exists.']]);
         }
         $temp = substr(bin2hex(random_bytes(6)), 0, 10) . 'A7';
@@ -144,7 +144,7 @@ final class UserController extends BaseController
                 throw new ApiException(403, 'You cannot assign a role that carries permissions you do not hold.');
             }
         }
-        Db::exec('INSERT OR IGNORE INTO role_assignments(user_id, role_id, org_unit_id, created_at) VALUES (?,?,?,?)', [$uid, $roleId, $unitId, Db::now()]);
+        Db::exec('INSERT INTO role_assignments(user_id, role_id, org_unit_id, created_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING', [$uid, $roleId, $unitId, Db::now()]);
         Policy::flush();
         Audit::log($actor, 'role.assigned', 'user', $uid, null, ['role' => $role['slug'], 'unit_id' => $unitId]);
     }

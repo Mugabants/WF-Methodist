@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use App\Controllers\{AuthController, CommsController, ContentController, DirectoryController, EventController, FinanceController, MemberController, OrgController, PrayerController, PublicController, ReportController, SubmissionController, UserController};
+use App\Controllers\{CronController, AuthController, CommsController, ContentController, DirectoryController, EventController, FinanceController, MemberController, OrgController, PrayerController, PublicController, ReportController, SubmissionController, UserController};
 use App\Core\Router;
 
 return function (Router $r): void {
@@ -9,6 +9,7 @@ return function (Router $r): void {
 
     // Public
     $r->add('GET', '/health', [AuthController::class, 'health'], $pub);
+    $r->add('GET', '/cron/run', [CronController::class, 'run'], $pub);
     $r->add('POST', '/auth/register', [AuthController::class, 'register'], $pub + ['limit' => ['register-route', 20, 3600]]);
     $r->add('POST', '/auth/login', [AuthController::class, 'login'], $pub);
     $r->add('POST', '/auth/forgot-password', [AuthController::class, 'forgot'], $pub);

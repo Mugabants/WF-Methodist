@@ -10,21 +10,64 @@ final class Db
 {
     private static ?PDO $pdo = null;
     private static array $columns = [];
+    private static ?string $driver = null;
+
+    /** 'pgsql' when DATABASE_URL is set (Supabase or any Postgres), otherwise 'sqlite' (APP_DB file). */
+    public static function driver(): string
+    {
+        return self::$driver ??= (trim((string) Config::get('DATABASE_URL', '')) !== '' ? 'pgsql' : 'sqlite');
+    }
+
+    public static function isPg(): bool
+    {
+        return self::driver() === 'pgsql';
+    }
 
     public static function pdo(): PDO
     {
         if (self::$pdo === null) {
-            $path = Config::get('APP_DB', APP_ROOT . '/storage/app.sqlite');
-            if (!is_dir(dirname($path))) {
-                mkdir(dirname($path), 0750, true);
+            if (self::isPg()) {
+                [$dsn, $user, $pass] = self::pgDsn((string) Config::get('DATABASE_URL'));
+                $pdo = new PDO($dsn, $user, $pass, [
+                    // Supabase's pooler (port 6543, transaction mode) does not support server-side prepared statements.
+                    PDO::ATTR_EMULATE_PREPARES => true,
+                    PDO::ATTR_TIMEOUT => 10,
+                ]);
+            } else {
+                $path = Config::get('APP_DB', APP_ROOT . '/storage/app.sqlite');
+                if (!is_dir(dirname($path))) {
+                    mkdir(dirname($path), 0750, true);
+                }
+                $pdo = new PDO('sqlite:' . $path);
             }
-            $pdo = new PDO('sqlite:' . $path);
             $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
             $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-            $pdo->exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
+            $pdo->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, false);
+            if (!self::isPg()) {
+                $pdo->exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
+            }
             self::$pdo = $pdo;
         }
         return self::$pdo;
+    }
+
+    /** postgres://user:pass@host:port/db?sslmode=require  ->  [dsn, user, pass] */
+    public static function pgDsn(string $url): array
+    {
+        $u = parse_url($url);
+        if (!$u || empty($u['host'])) {
+            throw new \RuntimeException('DATABASE_URL is not a valid postgres:// URL.');
+        }
+        parse_str($u['query'] ?? '', $q);
+        $dsn = sprintf('pgsql:host=%s;port=%d;dbname=%s;sslmode=%s', $u['host'], $u['port'] ?? 5432, ltrim($u['path'] ?? '/postgres', '/') ?: 'postgres', $q['sslmode'] ?? 'prefer');
+        return [$dsn, isset($u['user']) ? urldecode($u['user']) : null, isset($u['pass']) ? urldecode($u['pass']) : null];
+    }
+
+    /** Aggregate strings: GROUP_CONCAT on SQLite, string_agg on Postgres. */
+    public static function concatAgg(string $expr, string $sep = ', '): string
+    {
+        $sep = str_replace("'", "''", $sep);
+        return self::isPg() ? "string_agg($expr, '$sep')" : "GROUP_CONCAT($expr, '$sep')";
     }
 
     public static function reset(): void
@@ -32,6 +75,7 @@ final class Db
         self::$pdo = null;
         self::$depth = 0;
         self::$columns = [];
+        self::$driver = null;
     }
 
     public static function now(): string
@@ -42,7 +86,19 @@ final class Db
     public static function run(string $sql, array $params = []): PDOStatement
     {
         $st = self::pdo()->prepare($sql);
-        $st->execute(array_values($params));
+        $i = 0;
+        foreach (array_values($params) as $v) {
+            $i++;
+            if (is_bool($v)) {
+                $v = (int) $v;
+            }
+            $st->bindValue($i, $v, match (true) {
+                $v === null => PDO::PARAM_NULL,
+                is_int($v) => PDO::PARAM_INT,
+                default => PDO::PARAM_STR,
+            });
+        }
+        $st->execute();
         return $st;
     }
 
@@ -71,7 +127,9 @@ final class Db
     private static function hasColumn(string $table, string $col): bool
     {
         if (!isset(self::$columns[$table])) {
-            self::$columns[$table] = array_column(self::all("PRAGMA table_info($table)"), 'name');
+            self::$columns[$table] = self::isPg()
+                ? array_column(self::all('SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?', [$table]), 'name')
+                : array_column(self::all("PRAGMA table_info($table)"), 'name');
         }
         return in_array($col, self::$columns[$table], true);
     }
@@ -91,8 +149,11 @@ final class Db
             implode(',', $cols),
             implode(',', array_fill(0, count($cols), '?'))
         );
+        if (self::hasColumn($table, 'id')) {
+            return (int) self::run($sql . ' RETURNING id', $data)->fetchColumn();
+        }
         self::run($sql, $data);
-        return (int) self::pdo()->lastInsertId();
+        return 0;
     }
 
     public static function update(string $table, int $id, array $data): void
@@ -112,7 +173,7 @@ final class Db
         $pdo = self::pdo();
         $depth = self::$depth;
         $sp = 'sp_' . $depth;
-        $pdo->exec($depth === 0 ? 'BEGIN IMMEDIATE' : "SAVEPOINT $sp");
+        $pdo->exec($depth === 0 ? (self::isPg() ? 'BEGIN' : 'BEGIN IMMEDIATE') : "SAVEPOINT $sp");
         self::$depth++;
         try {
             $result = $fn();
@@ -122,7 +183,12 @@ final class Db
         } catch (\Throwable $e) {
             self::$depth--;
             try {
-                $pdo->exec($depth === 0 ? 'ROLLBACK' : "ROLLBACK TO $sp; RELEASE $sp");
+                if ($depth === 0) {
+                    $pdo->exec('ROLLBACK');
+                } else {
+                    $pdo->exec("ROLLBACK TO SAVEPOINT $sp");
+                    $pdo->exec("RELEASE SAVEPOINT $sp");
+                }
             } catch (\Throwable) {
                 // connection already rolled back
             }
@@ -137,7 +203,7 @@ final class Db
     {
         $perPage = max(1, min(200, $perPage));
         $page = max(1, $page);
-        $total = (int) self::val("SELECT COUNT(*) FROM ($sql)", $params);
+        $total = (int) self::val("SELECT COUNT(*) FROM ($sql) AS page_src", $params);
         $rows = self::all("$sql LIMIT ? OFFSET ?", [...$params, $perPage, ($page - 1) * $perPage]);
         return [
             'data' => $rows,

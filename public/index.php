@@ -19,9 +19,8 @@ if (!str_starts_with($path, '/api/')) {
     foreach ($headers as $k => $v) {
         header("$k: $v");
     }
-    if ($path === '/' || $path === '') {
-        header('Location: /app/');
-        exit;
+    if ($path === '') {
+        $path = '/';
     }
     $real = realpath(__DIR__ . $path);
     if ($real && str_starts_with($real, realpath(__DIR__) . DIRECTORY_SEPARATOR) && is_file($real) && !str_ends_with($real, '.php')) {

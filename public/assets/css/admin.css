@@ -61,3 +61,8 @@
   .modal { max-height: 94vh; }
 }
 @media print { .rail, .topbar, .btn { display: none !important; } .shell { display: block; } }
+
+/* Touch devices (tablets, phones): roomier navigation and account controls */
+@media (pointer: coarse) {
+  .rail a.nav, .rail .me a, .rail .me button { min-height: var(--tap); }
+}

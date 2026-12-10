@@ -41,7 +41,7 @@
     const pub = path.match(/^\/verify\/([a-f0-9]{32})$/);
     if (pub) return verifyView(pub[1]);
     if (/^\/guest(\/|$)/.test(path)) return guestView(path);
-    if (!S.me) { if (!api.store.get()) { location.hash = '#/login'; return; } try { S.me = (await api.get('/me')).data; } catch (e) { api.store.set(null); location.hash = '#/login'; return; } }
+    if (!S.me) { if (!api.store.get()) { if (!location.hash && !matchMedia('(display-mode: standalone)').matches) { location.replace('/'); return; } location.hash = '#/login'; return; } try { S.me = (await api.get('/me')).data; } catch (e) { api.store.set(null); location.hash = '#/login'; return; } }
     if (S.me.must_change_password) return mustChange();
     refreshUnread();
     let m = null, params = {};

@@ -57,7 +57,7 @@ final class Auth
         ]);
         RateLimiter::hit('login-ip:' . $ip, 30, 900);
         RateLimiter::hit('login-email:' . $v['email'], 8, 900);
-        $user = Db::one('SELECT * FROM users WHERE email = ?', [$v['email']]);
+        $user = Db::one('SELECT * FROM users WHERE lower(email) = lower(?)', [$v['email']]);
         $ok = password_verify($v['password'], $user['password_hash'] ?? '$2y$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234');
         if (!$user || !$ok) {
             Audit::log(null, 'auth.login_failed', 'user', $user['id'] ?? null, null, ['email' => $v['email']]);
@@ -116,7 +116,7 @@ final class Auth
         if (!$unit) {
             throw new ApiException(422, 'Validation failed', ['unit_id' => ['Choose a valid branch.']]);
         }
-        if (Db::one('SELECT 1 FROM users WHERE email = ?', [$v['email']])) {
+        if (Db::one('SELECT 1 FROM users WHERE lower(email) = lower(?)', [$v['email']])) {
             throw new ApiException(422, 'Validation failed', ['email' => ['An account with this email already exists.']]);
         }
         $userId = Db::tx(function () use ($v, $unit) {
@@ -157,7 +157,7 @@ final class Auth
     {
         RateLimiter::hit('forgot:' . $ip, 5, 3600);
         $v = Validator::validate(['email' => $email], ['email' => 'required|email']);
-        $user = Db::one('SELECT id, email, full_name FROM users WHERE email = ? AND is_active = 1', [$v['email']]);
+        $user = Db::one('SELECT id, email, full_name FROM users WHERE lower(email) = lower(?) AND is_active = 1', [$v['email']]);
         if (!$user) {
             return; // never reveal whether an account exists
         }

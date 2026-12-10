@@ -5,3 +5,4 @@ storage/logs/*
 *.log
 !storage/uploads/.gitkeep
 .claude/settings.local.json
+.vercel

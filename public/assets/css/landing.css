@@ -1,0 +1,62 @@
+/* Landing page at /. Builds on design.css tokens. */
+body.landing { background: var(--paper); }
+.l-wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+.l-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+
+.l-top { position: sticky; top: 0; z-index: 10; background: rgba(255, 255, 255, .96); border-bottom: 1px solid var(--stone); }
+.l-top .l-bar { min-height: 60px; }
+.l-top .brandmark { text-decoration: none; color: var(--ink); }
+.l-links { display: flex; align-items: center; gap: 4px; }
+.l-links a:not(.btn) { color: var(--ink-2); text-decoration: none; font-weight: 500; padding: 8px 10px; border-radius: var(--r-md); }
+.l-links a:not(.btn):hover { color: var(--ink); background: var(--pearl); }
+.l-links .btn.sm { min-height: 40px; margin-left: 6px; }
+.l-links a:not(.btn) { min-height: 40px; display: inline-flex; align-items: center; }
+
+.l-hero { padding: 72px 0 56px; border-bottom: 1px solid var(--stone); background: linear-gradient(var(--pearl), var(--paper)); }
+.l-kicker { margin: 0 0 12px; color: var(--accent); font-weight: 600; font-size: .9rem; }
+.l-hero h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.1rem); line-height: 1.1; letter-spacing: -.02em; max-width: 14em; }
+.l-lead { margin: 18px 0 0; font-size: 1.12rem; color: var(--ink-2); max-width: 36em; }
+.l-cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+.l-cta .btn { min-height: 46px; padding: 0 22px; font-size: 1rem; }
+.l-guest { margin: 18px 0 0; color: var(--ink-2); }
+
+.l-section { padding: 48px 0; }
+.l-section + .l-section { border-top: 1px solid var(--stone); }
+.l-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.l-head h2, .l-features h2 { margin: 0; font-size: 1.4rem; }
+.l-head a { font-weight: 500; }
+
+.l-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.l-event { display: flex; gap: 14px; padding: 16px; border: 1px solid var(--stone); border-radius: var(--r-lg); text-decoration: none; color: inherit; background: var(--paper); transition: border-color .12s; }
+.l-event:hover { border-color: var(--control); }
+.datebox { flex: none; width: 48px; text-align: center; border: 1px solid var(--stone); border-radius: var(--r-md); padding: 5px 0; line-height: 1.1; background: var(--paper); }
+.datebox b { display: block; font-size: 1.15rem; font-weight: 600; }
+.datebox span { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); font-weight: 600; }
+.l-event h3 { margin: 0 0 4px; font-size: 1rem; }
+.l-event p { margin: 0; color: var(--ink-2); font-size: .9rem; }
+.l-event .tag { margin-top: 8px; font-size: .8rem; color: var(--accent); font-weight: 600; }
+
+.l-list { display: grid; gap: 0; border: 1px solid var(--stone); border-radius: var(--r-lg); overflow: hidden; }
+.l-news { display: block; padding: 16px 18px; text-decoration: none; color: inherit; }
+.l-news + .l-news { border-top: 1px solid var(--stone); }
+.l-news:hover { background: var(--pearl); }
+.l-news h3 { margin: 0 0 4px; font-size: 1rem; }
+.l-news p { margin: 0; color: var(--ink-2); font-size: .92rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.l-news .meta { margin-top: 6px; font-size: .8rem; color: var(--ink-2); }
+.l-empty { padding: 22px; border: 1px dashed var(--stone-2); border-radius: var(--r-lg); color: var(--ink-2); }
+
+.l-features { background: var(--pearl); }
+.l-feat { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.l-feat li { padding: 18px; background: var(--paper); border: 1px solid var(--stone); border-radius: var(--r-lg); }
+.l-feat h3 { margin: 0 0 6px; font-size: 1rem; }
+.l-feat p { margin: 0; color: var(--ink-2); font-size: .92rem; }
+
+.l-foot { border-top: 1px solid var(--stone); padding: 20px 0 calc(20px + env(safe-area-inset-bottom)); }
+.l-foot .l-bar { flex-wrap: wrap; }
+
+@media (max-width: 640px) {
+  .l-links a:not(.btn) { display: none; }
+  .l-hero { padding: 44px 0 40px; }
+  .l-cta .btn { flex: 1 1 100%; }
+  .l-section { padding: 36px 0; }
+}

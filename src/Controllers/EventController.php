@@ -220,7 +220,7 @@ final class EventController extends BaseController
         if (($v['present'] ?? true) === false) {
             Db::exec('DELETE FROM attendance WHERE registration_id = ?', [$reg['id']]);
         } else {
-            Db::exec('INSERT OR IGNORE INTO attendance(registration_id, checked_in_at, checked_in_by) VALUES (?,?,?)', [$reg['id'], Db::now(), $r->user['id']]);
+            Db::exec('INSERT INTO attendance(registration_id, checked_in_at, checked_in_by) VALUES (?,?,?) ON CONFLICT DO NOTHING', [$reg['id'], Db::now(), $r->user['id']]);
         }
         Audit::log($r->user, 'event.attendance', 'event', $id, null, ['registration_id' => $reg['id'], 'present' => $v['present'] ?? true]);
         return $this->ok(['ok' => true]);

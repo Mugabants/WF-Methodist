@@ -8,7 +8,7 @@ The WFMUCW Management System serves the World Federation of Methodist and Unitin
 | Administration dashboard | `/admin/` | Leaders, treasurers, administrators | `sessionStorage` (12-hour token) |
 | REST API | `/api/v1` | Both apps; future native apps | Bearer token |
 
-It runs on **PHP 8.3+ and SQLite** and has **no third-party packages**, either server-side or in the browser. That keeps hosting cheap and the attack surface small. The trade-off is that the code includes small, purpose-built pieces (XLSX/PDF writers, a ZIP writer, an SMTP client, a QR encoder, SVG charts) where a library would normally be used.
+It runs on **PHP 8.3+** with **SQLite** (single server) or **Postgres** (Supabase, chosen when `DATABASE_URL` is set; schema in `database/pgsql/`), and has **no third-party packages**, either server-side or in the browser. That keeps hosting cheap and the attack surface small. The trade-off is that the code includes small, purpose-built pieces (XLSX/PDF writers, a ZIP writer, an SMTP client, a QR encoder, SVG charts) where a library would normally be used.
 
 ## Repository layout
 
@@ -70,7 +70,7 @@ Default roles (see `Services/Setup.php`): Super Administrator, National Administ
 **Finance** is designed to be audit-proof:
 - Amounts are stored as integer minor units (`amount_minor`), never floats.
 - Maker-checker: the person who records a transaction can never approve it.
-- Once a transaction has been decided, it is immutable, and nothing can be deleted. SQLite triggers enforce this, so even a bug or direct SQL cannot rewrite history. Mistakes are fixed with a **reversal** (a correction entry), which also needs approval.
+- Once a transaction has been decided, it is immutable, and nothing can be deleted. Database triggers (SQLite triggers, or PL/pgSQL functions on Postgres) enforce this, so even a bug or direct SQL cannot rewrite history. Mistakes are fixed with a **reversal** (a correction entry), which also needs approval.
 - Statements and published summaries count approved records only. Reversals are netted.
 - Published member-facing summaries contain totals only, never individual contributions.
 

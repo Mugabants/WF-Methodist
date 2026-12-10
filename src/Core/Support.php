@@ -7,6 +7,11 @@ final class Log
 {
     public static function write(string $channel, string $msg): void
     {
+        // On Vercel (or LOG_DRIVER=stderr) the disk is not kept, so log lines go to the function logs instead.
+        if (Config::get('LOG_DRIVER') === 'stderr' || (Config::get('VERCEL') && Config::get('LOG_DRIVER') !== 'file')) {
+            @file_put_contents('php://stderr', "[$channel] " . str_replace(["\r", "\n"], ' ', $msg) . PHP_EOL);
+            return;
+        }
         $dir = Config::get('APP_LOG_DIR', APP_ROOT . '/storage/logs');
         if (!is_dir($dir)) {
             @mkdir($dir, 0750, true);
@@ -44,7 +49,7 @@ final class RateLimiter
         Db::tx(function () use ($bucket, $max, $windowSeconds, $now) {
             $row = Db::one('SELECT window_start, hits FROM rate_limits WHERE bucket = ?', [$bucket]);
             if (!$row || $row['window_start'] + $windowSeconds <= $now) {
-                Db::exec('INSERT OR REPLACE INTO rate_limits(bucket, window_start, hits) VALUES (?,?,1)', [$bucket, $now]);
+                Db::exec('INSERT INTO rate_limits(bucket, window_start, hits) VALUES (?,?,1) ON CONFLICT(bucket) DO UPDATE SET window_start = excluded.window_start, hits = 1', [$bucket, $now]);
                 return;
             }
             if ($row['hits'] >= $max) {

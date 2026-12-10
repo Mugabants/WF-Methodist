@@ -2,7 +2,9 @@
 declare(strict_types=1);
 
 // Backend test runner (no external dependencies). Usage: php tests/run.php
-// Runs entirely in-process against a throwaway SQLite database.
+// Runs entirely in-process against a throwaway SQLite database. To run the same checks on Postgres, point
+// TEST_DATABASE_URL at an EMPTY, disposable database: its public schema is dropped and recreated.
+// DATABASE_URL from .env is never used here, so tests cannot touch a real database by accident.
 
 $tmp = sys_get_temp_dir() . '/wfmucw-test-' . getmypid();
 @mkdir($tmp, 0777, true);
@@ -12,11 +14,19 @@ putenv("APP_UPLOAD_DIR=$tmp/uploads");
 putenv("APP_LOG_DIR=$tmp/logs");
 putenv('RATE_LIMIT_PER_MIN=1000000');
 putenv('APP_CURRENCY=USD');
+$testPg = getenv('TEST_DATABASE_URL') ?: '';
+putenv('DATABASE_URL=' . $testPg);
+putenv('STORAGE_DRIVER=local');
 
 require __DIR__ . '/../src/bootstrap.php';
 
 use App\Core\{Db, Kernel, Request};
 use App\Services\Setup;
+
+if ($testPg !== '') {
+    Db::pdo()->exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    echo "Running against Postgres (TEST_DATABASE_URL)\n";
+}
 
 Setup::migrate();
 Setup::seedSystem();
@@ -1002,6 +1012,59 @@ check('files of other news cannot be fetched through a public item', $s === 404)
 [$s] = api('POST', '/admin/submissions/' . $j['data']['id'] . '/review', ['decision' => 'approved', 'is_public' => true], $branch());
 [$s2, $j2] = api('GET', '/public/news');
 check('approver can publish a submission as public', $s === 200 && in_array('Bake sale', array_column($j2['data'], 'title'), true));
+
+/* ====================================================================== */
+section('File storage on Supabase (fake Storage server)');
+$stDir = "$tmp/fake-storage";
+@mkdir($stDir, 0777, true);
+$stPort = random_int(40001, 50000);
+$stProc = proc_open([PHP_BINARY, '-S', "127.0.0.1:$stPort", __DIR__ . '/fake_storage.php'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $stPipes, null,
+    ['FAKE_STORAGE_DIR' => $stDir, 'FAKE_STORAGE_KEY' => 'service-key-test'] + getenv());
+for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $stPort); $i++) {
+    usleep(100000);
+}
+putenv('STORAGE_DRIVER=supabase');
+putenv("SUPABASE_URL=http://127.0.0.1:$stPort");
+putenv('SUPABASE_SERVICE_ROLE_KEY=service-key-test');
+putenv('SUPABASE_BUCKET=uploads');
+check('storage driver switches to Supabase', App\Services\Files::driver() === 'supabase');
+$pdfBody = "%PDF-1.4\n% storage test " . bin2hex(random_bytes(4)) . "\n%%EOF";
+[$s, $j] = api('POST', '/admin/documents', ['title' => 'Stored remotely', 'category_id' => (string) $docCat, 'org_unit_id' => (string) $bg, 'is_public' => '1'], $branch(), [], ['file' => mkFile($pdfBody, 'remote.pdf')]);
+$remoteDoc = $j['data']['id'] ?? 0;
+$remoteDisk = (string) Db::val('SELECT a.disk_name FROM documents d JOIN attachments a ON a.id = d.attachment_id WHERE d.id = ?', [$remoteDoc]);
+check('upload goes to the bucket, not the upload folder', $s === 201 && is_file("$stDir/uploads__$remoteDisk") && !is_file(App\Services\Files::dir() . "/$remoteDisk"), "$s");
+check('stored bytes and content type are intact', @file_get_contents("$stDir/uploads__$remoteDisk") === $pdfBody && @file_get_contents("$stDir/uploads__$remoteDisk.type") === 'application/pdf');
+@unlink(sys_get_temp_dir() . "/wf-files/$remoteDisk");
+[$s, , $res] = api('GET', "/public/documents/$remoteDoc/file");
+check('download fetches the file back from the bucket', $s === 200 && $res->file && file_get_contents($res->file) === $pdfBody);
+[$s] = api('DELETE', "/admin/documents/$remoteDoc", [], $branch());
+check('deleting the document removes it from the bucket', $s === 200 && !is_file("$stDir/uploads__$remoteDisk"));
+putenv('SUPABASE_SERVICE_ROLE_KEY=wrong-key');
+$before = (int) Db::val('SELECT COUNT(*) FROM attachments');
+[$s, $j] = api('POST', '/admin/documents', ['title' => 'Rejected', 'category_id' => (string) $docCat, 'org_unit_id' => (string) $bg], $branch(), [], ['file' => mkFile($pdfBody, 'x.pdf')]);
+check('a storage failure is reported and leaves no half-saved record', $s === 502 && (int) Db::val('SELECT COUNT(*) FROM attachments') === $before);
+putenv('UPLOAD_MAX_MB=0.00001');
+putenv('SUPABASE_SERVICE_ROLE_KEY=service-key-test');
+[$s, $j] = api('POST', '/admin/documents', ['title' => 'Too big', 'category_id' => (string) $docCat, 'org_unit_id' => (string) $bg], $branch(), [], ['file' => mkFile($pdfBody, 'big.pdf')]);
+check('UPLOAD_MAX_MB caps upload size', $s === 422 && str_contains($j['error']['message'], 'larger than'));
+foreach (['STORAGE_DRIVER', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_BUCKET', 'UPLOAD_MAX_MB'] as $k) {
+    putenv($k);
+}
+putenv('STORAGE_DRIVER=local');
+proc_terminate($stProc);
+proc_close($stProc);
+
+/* ====================================================================== */
+section('Scheduled jobs endpoint');
+[$s] = api('GET', '/cron/run');
+check('cron endpoint is hidden without the secret', $s === 404);
+putenv('CRON_SECRET=cron-test-secret');
+[$s] = api('GET', '/cron/run');
+[$s2] = api('GET', '/cron/run', [], 'wrong-secret');
+check('cron endpoint rejects a missing or wrong secret', $s === 404 && $s2 === 404);
+[$s, $j] = api('GET', '/cron/run', [], 'cron-test-secret');
+check('cron endpoint runs the jobs with the secret', $s === 200 && isset($j['data']['reminders'], $j['data']['published']));
+putenv('CRON_SECRET');
 
 /* ====================================================================== */
 section('Email delivery (SMTP driver)');

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\{ApiException, Config, Db};
+use App\Core\{ApiException, Config, Db, Log};
 
 final class Files
 {
@@ -34,6 +34,97 @@ final class Files
         return self::dir() . '/' . basename($att['disk_name']);
     }
 
+    /* ---------------- storage backends ----------------
+     * STORAGE_DRIVER=local (default): files live in APP_UPLOAD_DIR.
+     * STORAGE_DRIVER=supabase: files live in a private Supabase Storage bucket (SUPABASE_BUCKET, default "uploads"),
+     * reached with the service role key. Needed on Vercel, whose disk is not kept between requests.
+     */
+    public static function driver(): string
+    {
+        $d = (string) Config::get('STORAGE_DRIVER', '');
+        if ($d === '') {
+            $d = Config::get('SUPABASE_URL') && Config::get('SUPABASE_SERVICE_ROLE_KEY') ? 'supabase' : 'local';
+        }
+        return $d === 'supabase' ? 'supabase' : 'local';
+    }
+
+    /** Largest upload allowed: the smaller of the feature's own limit and UPLOAD_MAX_MB (Vercel accepts about 4.5 MB per request). */
+    public static function limit(int $bytes): int
+    {
+        $mb = (float) Config::get('UPLOAD_MAX_MB', '0');
+        return $mb > 0 ? (int) min($bytes, $mb * 1048576) : $bytes;
+    }
+
+    private static function supabase(string $method, string $disk, ?string $body = null, string $mime = 'application/octet-stream'): array
+    {
+        $base = rtrim((string) Config::get('SUPABASE_URL'), '/');
+        $bucket = rawurlencode((string) Config::get('SUPABASE_BUCKET', 'uploads'));
+        $ch = curl_init("$base/storage/v1/object/$bucket/" . rawurlencode(basename($disk)));
+        $key = (string) Config::get('SUPABASE_SERVICE_ROLE_KEY');
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 30,
+            CURLOPT_HTTPHEADER => ["Authorization: Bearer $key", "apikey: $key", "Content-Type: $mime", 'x-upsert: false', 'Cache-Control: no-store'],
+        ]);
+        if ($body !== null) {
+            curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+        }
+        $out = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        return [$status, is_string($out) ? $out : ''];
+    }
+
+    /** Save the file at $src under $disk. */
+    private static function put(string $src, string $disk, string $mime): void
+    {
+        if (self::driver() === 'supabase') {
+            [$status, $out] = self::supabase('POST', $disk, (string) file_get_contents($src), $mime);
+            if ($status < 200 || $status >= 300) {
+                Log::write('storage', "upload $disk failed: HTTP $status " . substr($out, 0, 200));
+                throw new ApiException(502, 'Could not store the file. Please try again.');
+            }
+            return;
+        }
+        $dest = self::dir() . '/' . $disk;
+        if (!(is_uploaded_file($src) ? move_uploaded_file($src, $dest) : copy($src, $dest))) {
+            throw new ApiException(500, 'Could not store the file.');
+        }
+        chmod($dest, 0640);
+    }
+
+    /** A local file holding the attachment's bytes (downloaded to the temp folder for Supabase), or null if missing. */
+    public static function localPath(array $att): ?string
+    {
+        if (self::driver() === 'local') {
+            $p = self::path($att);
+            return is_file($p) ? $p : null;
+        }
+        $cache = sys_get_temp_dir() . '/wf-files';
+        $p = $cache . '/' . basename($att['disk_name']);
+        if (is_file($p)) {
+            return $p;
+        }
+        [$status, $out] = self::supabase('GET', $att['disk_name']);
+        if ($status !== 200) {
+            return null;
+        }
+        @mkdir($cache, 0700, true);
+        file_put_contents($p, $out);
+        return $p;
+    }
+
+    public static function delete(array $att): void
+    {
+        if (self::driver() === 'supabase') {
+            self::supabase('DELETE', $att['disk_name']);
+            @unlink(sys_get_temp_dir() . '/wf-files/' . basename($att['disk_name']));
+            return;
+        }
+        @unlink(self::path($att));
+    }
+
     /** Pull the single uploaded file for $field out of the request files array. */
     public static function pick(array $files, string $field): array
     {
@@ -46,6 +137,7 @@ final class Files
 
     private static function validate(array $file, array $exts, int $maxBytes): array
     {
+        $maxBytes = self::limit($maxBytes);
         if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             throw new ApiException(422, 'Upload failed. Please try again with a smaller file.');
         }
@@ -87,11 +179,8 @@ final class Files
     {
         [$ext, $mime, $size, $name, $tmp] = self::validate($file, $exts, $maxBytes);
         $disk = bin2hex(random_bytes(16)) . '.' . $ext;
-        $dest = self::dir() . '/' . $disk;
-        if (!(is_uploaded_file($tmp) ? move_uploaded_file($tmp, $dest) : copy($tmp, $dest))) {
-            throw new ApiException(500, 'Could not store the file.');
-        }
-        chmod($dest, 0640);
+        $sha = hash_file('sha256', $tmp);
+        self::put($tmp, $disk, $mime);
         return Db::insert('attachments', [
             'owner_type' => $ownerType,
             'owner_id' => $ownerId,
@@ -99,7 +188,7 @@ final class Files
             'original_name' => self::cleanName($name),
             'mime' => $mime,
             'size' => $size,
-            'sha256' => hash_file('sha256', $dest),
+            'sha256' => $sha,
             'uploaded_by' => $userId,
             'created_at' => Db::now(),
         ]);
@@ -120,17 +209,23 @@ final class Files
         imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
         imagecopyresampled($out, $img, 0, 0, 0, 0, imagesx($out), imagesy($out), $w, $h);
         $disk = bin2hex(random_bytes(16)) . '.jpg';
-        $dest = self::dir() . '/' . $disk;
+        $dest = tempnam(sys_get_temp_dir(), 'wfp');
         imagejpeg($out, $dest, 85);
-        chmod($dest, 0640);
+        $size = (int) filesize($dest);
+        $sha = hash_file('sha256', $dest);
+        try {
+            self::put($dest, $disk, 'image/jpeg');
+        } finally {
+            @unlink($dest);
+        }
         return Db::insert('attachments', [
             'owner_type' => $ownerType,
             'owner_id' => $ownerId,
             'disk_name' => $disk,
             'original_name' => 'photo.jpg',
             'mime' => 'image/jpeg',
-            'size' => (int) filesize($dest),
-            'sha256' => hash_file('sha256', $dest),
+            'size' => $size,
+            'sha256' => $sha,
             'uploaded_by' => $userId,
             'created_at' => Db::now(),
         ]);

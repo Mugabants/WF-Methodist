@@ -217,10 +217,11 @@ final class CommsController extends BaseController
     public function download(Request $r): Response
     {
         $att = Db::one('SELECT * FROM attachments WHERE id = ?', [$this->id($r)]);
-        if (!$att || !Files::canView($r->user, $att) || !is_file(Files::path($att))) {
+        $path = $att && Files::canView($r->user, $att) ? Files::localPath($att) : null;
+        if ($path === null) {
             throw new ApiException(404, 'File not found.');
         }
         $inline = str_starts_with($att['mime'], 'image/') && $att['mime'] !== 'image/svg+xml';
-        return Response::file(Files::path($att), $att['mime'], $att['original_name'], $inline);
+        return Response::file($path, $att['mime'], $att['original_name'], $inline);
     }
 }

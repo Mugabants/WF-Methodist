@@ -32,12 +32,13 @@
   --r-md: 6px;
   --r-lg: 8px;
   --gutter: 16px;
-  --focus: 0 0 0 2px #fff, 0 0 0 4px var(--accent);
+  --focus: 0 0 0 2px #fff, 0 0 0 5px var(--accent); /* 3px ring with a white gap, visible on any surface */
+  --tap: 44px; /* minimum touch target on phones and tablets */
 }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; font: 15px/1.5 var(--sans); color: var(--ink); background: var(--pearl); -webkit-font-smoothing: antialiased; }
+body { margin: 0; font: 16px/1.5 var(--sans); color: var(--ink); background: var(--pearl); -webkit-font-smoothing: antialiased; }
 h1, h2, h3, h4 { font-family: var(--sans); font-weight: 600; line-height: 1.25; margin: 0 0 .5em; color: var(--ink); letter-spacing: -.01em; }
 h1 { font-size: 1.5rem; } h2 { font-size: 1.2rem; } h3 { font-size: 1.02rem; } h4 { font-size: .95rem; }
 p { margin: 0 0 1em; max-width: 68ch; }
@@ -79,14 +80,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field .hint { color: var(--ink-2); font-size: .82rem; }
 .field .error { color: var(--bad); font-size: .82rem; }
 .field .error:empty { display: none; }
-.input, select.input, textarea.input { width: 100%; min-height: 40px; padding: 8px 11px; background: #fff; border: 1px solid var(--stone-2); border-radius: var(--r-md); }
+.input, select.input, textarea.input { width: 100%; min-height: 40px; padding: 8px 11px; background: #fff; border: 1px solid var(--control); border-radius: var(--r-md); transition: border-color .15s, box-shadow .15s; }
 textarea.input { min-height: 104px; resize: vertical; }
-.input:hover { border-color: var(--control); }
+.input:hover { border-color: var(--ink-2); }
 .input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(107, 29, 69, .14); }
 .input[aria-invalid="true"] { border-color: var(--bad); }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); column-gap: 16px; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 34px; }
-.check input { width: 17px; height: 17px; accent-color: var(--accent); }
+.check input { width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; }
+.check { cursor: pointer; }
 
 /* Password with show/hide */
 .pw { position: relative; display: block; }
@@ -219,6 +221,14 @@ dl.kv dd { margin: 0; }
 @media (max-width: 480px) {
   .auth { justify-content: flex-start; padding-top: 24px; }
   .auth-card { border: 0; background: transparent; padding: 8px 4px; }
+}
+
+/* ---------- Touch devices: every control at least 44px tall, with room between ---------- */
+@media (pointer: coarse) {
+  .btn, .btn.sm, .input, select.input, .chip, .tabs button, .menu > .menu-btn-acc, .menu-pop a, .menu-pop button, .check { min-height: var(--tap); }
+  .icon-btn { width: var(--tap); height: var(--tap); }
+  .btn.sm { padding: 0 14px; }
+  .row { gap: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

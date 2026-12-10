@@ -6,7 +6,7 @@ _Last run: 10 December 2026, PHP 8.5.12 (Windows, without ext-zip), SQLite via p
 
 It runs in-process against a throwaway SQLite database seeded with development data. It needs no web server and no network, apart from a local fake SMTP server it starts itself. The exit code is non-zero if any check fails.
 
-**Result: 308 passed, 0 failed.**
+**Result: 318 passed, 0 failed.**
 
 | Area | Checks | What is covered |
 |---|---:|---|
@@ -24,6 +24,7 @@ It runs in-process against a throwaway SQLite database seeded with development d
 | Prayer requests | 25 | Moderation before the wall; leaders-only never on the wall; anonymity towards members but not moderators; "I prayed" once per member; author-only answered and withdraw; notifications; scope; audit |
 | Submissions and approval | 36 | Any active member can submit news, events and documents; pending items hidden from feed, events and documents; validation (past or reversed event times, missing file, unknown kind); pending members blocked; pending file visible only to submitter and approver; approver scope; rejection needs a reason and notifies; approval publishes to the branch only and credits the author; no double review; withdraw only while pending; admin creates a Content approver who can approve but nothing else; approvers' own items publish at once; role granting; audit |
 | Access without signing in | 31 | Only items marked public are listed or opened; branch filter; making items public or private afterwards (published news stays otherwise locked); guest sign-up needs email or phone, rejects duplicates, links to a matching member, shares capacity with app sign-ups; cancel code stored hashed, cancel frees the place; cancelled and members-only events refuse sign-ups; guests in attendee list, check-in and report; public document download only for public documents; no access to other files through a public item; approver can publish a submission as public |
+| Supabase file storage and cron | 10 | Against a fake Storage server: uploads go to the bucket with the service key and correct content type, downloads fetch them back, deletes remove them, a storage failure returns 502 with no half-saved record, `UPLOAD_MAX_MB` caps size; cron endpoint hidden without the right secret and runs the jobs with it |
 | Email (SMTP) | 5 | MIME encoding; header-injection protection; AUTH and delivery against a fake server; rejected recipient; "forgot password" survives a mail outage |
 | Input hardening | 9 | 404/405 handling, XSS stored as text, security headers, pagination clamping, injection attempts, unauthenticated file access |
 

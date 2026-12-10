@@ -33,7 +33,7 @@ final class PublicController extends BaseController
     {
         [$f, $p] = $this->unitFilter($r, 'tu.path');
         $sql = "SELECT a.id, a.title, a.body, a.category, a.priority, a.published_at,
-                       (SELECT GROUP_CONCAT(o.name, ', ') FROM announcement_targets t JOIN org_units o ON o.id = t.org_unit_id WHERE t.announcement_id = a.id) AS audience
+                       (SELECT " . Db::concatAgg('o.name') . " FROM announcement_targets t JOIN org_units o ON o.id = t.org_unit_id WHERE t.announcement_id = a.id) AS audience
                   FROM announcements a
                  WHERE a.status = 'published' AND a.is_public = 1
                    AND EXISTS (SELECT 1 FROM announcement_targets t JOIN org_units tu ON tu.id = t.org_unit_id WHERE t.announcement_id = a.id$f)";
@@ -55,7 +55,7 @@ final class PublicController extends BaseController
     private static function eventCols(): string
     {
         return "e.id, e.title, e.description, e.location, e.starts_at, e.ends_at, e.capacity, e.status,
-                (SELECT GROUP_CONCAT(o.name, ', ') FROM event_targets t JOIN org_units o ON o.id = t.org_unit_id WHERE t.event_id = e.id) AS audience";
+                (SELECT " . Db::concatAgg('o.name') . " FROM event_targets t JOIN org_units o ON o.id = t.org_unit_id WHERE t.event_id = e.id) AS audience";
     }
 
     private static function withPlaces(array $e): array
@@ -210,10 +210,11 @@ final class PublicController extends BaseController
 
     private function sendAttachment(?array $att): Response
     {
-        if (!$att || !is_file(Files::path($att))) {
+        $path = $att ? Files::localPath($att) : null;
+        if ($path === null) {
             throw new ApiException(404, 'File not found.');
         }
         $inline = str_starts_with($att['mime'], 'image/') && $att['mime'] !== 'image/svg+xml';
-        return Response::file(Files::path($att), $att['mime'], $att['original_name'], $inline);
+        return Response::file($path, $att['mime'], $att['original_name'], $inline);
     }
 }
