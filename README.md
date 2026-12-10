@@ -1,0 +1,42 @@
+# WFMUCW Management System
+
+Member app (`/app/`), administration dashboard (`/admin/`) and REST API (`/api/v1`) for the World Federation of Methodist and Uniting Church Women. PHP 8.3+, SQLite, no third-party packages.
+
+Features:
+- Members and membership cards with QR verification
+- Announcements with delivery and read tracking
+- Events with registration and check-in
+- Maker-checker finance with immutable records and CSV/XLSX/PDF exports
+- Documents
+- An opt-in member directory
+- Moderated prayer requests
+- Email over SMTP
+- Unit-scoped roles across National → Province → District → Branch
+
+## Quick start
+
+```sh
+cp .env.example .env    # set APP_ENV=development and local paths
+php bin/console.php migrate
+php bin/console.php seed-dev
+php -S localhost:8080 -t public public/index.php
+```
+
+## Documentation
+
+| Guide | |
+|---|---|
+| [Deployment guide](docs/DEPLOYMENT_GUIDE.md) | Local setup, production install, web server, cron, backups, upgrades, security checklist |
+| [User guide](docs/USER_GUIDE.md) | Member app and administration dashboard, screen by screen |
+| [API documentation](docs/API_DOCUMENTATION.md) | Authentication, conventions, errors, every endpoint |
+| [Architecture](docs/ARCHITECTURE.md) | Request lifecycle, scoped authorisation model, domain rules, frontend |
+| [Database design](docs/DATABASE_DESIGN.md) | Migrations, entity overview, integrity triggers, table reference |
+| [Testing report](docs/TESTING_REPORT.md) | What the 241 backend checks cover, browser tests, known limits |
+
+## Tests
+
+```sh
+php tests/run.php        # backend: 241 checks, throwaway database
+```
+
+Browser tests (Playwright) are in `tests/e2e/`.

@@ -1,0 +1,11 @@
+{
+  "name": "WFMUCW Member App",
+  "short_name": "WFMUCW",
+  "description": "Announcements, events and membership for the World Federation of Methodist and Uniting Church Women",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "background_color": "#f6f5f7",
+  "theme_color": "#4e1631",
+  "icons": [{ "src": "/assets/img/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

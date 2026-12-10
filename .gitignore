@@ -1,0 +1,7 @@
+storage/*.sqlite*
+storage/uploads/*
+storage/logs/*
+.env
+*.log
+!storage/uploads/.gitkeep
+.claude/settings.local.json

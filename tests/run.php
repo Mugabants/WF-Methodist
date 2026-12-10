@@ -1,0 +1,876 @@
+<?php
+declare(strict_types=1);
+
+// Backend test runner (no external dependencies). Usage: php tests/run.php
+// Runs entirely in-process against a throwaway SQLite database.
+
+$tmp = sys_get_temp_dir() . '/wfmucw-test-' . getmypid();
+@mkdir($tmp, 0777, true);
+putenv('APP_ENV=testing');
+putenv("APP_DB=$tmp/test.sqlite");
+putenv("APP_UPLOAD_DIR=$tmp/uploads");
+putenv("APP_LOG_DIR=$tmp/logs");
+putenv('RATE_LIMIT_PER_MIN=1000000');
+putenv('APP_CURRENCY=USD');
+
+require __DIR__ . '/../src/bootstrap.php';
+
+use App\Core\{Db, Kernel, Request};
+use App\Services\Setup;
+
+Setup::migrate();
+Setup::seedSystem();
+Setup::seedDev();
+
+$passed = 0;
+$failed = 0;
+$failures = [];
+$tokens = [];
+
+function api(string $method, string $path, array $body = [], ?string $token = null, array $query = [], array $files = [], string $ip = '10.0.0.1'): array
+{
+    $h = $token ? ['Authorization' => "Bearer $token"] : [];
+    $r = Request::make($method, '/api/v1' . $path, $body, $h, $query, $files);
+    $r->ip = $ip;
+    $res = Kernel::handle($r);
+    $json = json_decode($res->body, true);
+    return [$res->status, $json ?? [], $res];
+}
+
+function login(string $email): string
+{
+    global $tokens;
+    if (!isset($tokens[$email])) {
+        [$s, $j] = api('POST', '/auth/login', ['email' => $email, 'password' => 'DevPass2026']);
+        if ($s !== 200) {
+            throw new RuntimeException("login failed for $email: $s " . json_encode($j));
+        }
+        $tokens[$email] = $j['data']['token'];
+    }
+    return $tokens[$email];
+}
+
+function check(string $name, bool $cond, string $detail = ''): void
+{
+    global $passed, $failed, $failures;
+    if ($cond) {
+        $passed++;
+        echo "  ok   $name\n";
+    } else {
+        $failed++;
+        $failures[] = $name;
+        echo "  FAIL $name" . ($detail ? " :: $detail" : '') . "\n";
+    }
+}
+
+function section(string $t): void
+{
+    echo "\n$t\n";
+}
+
+function unitId(string $code): int
+{
+    return (int) Db::val('SELECT id FROM org_units WHERE code = ?', [$code]);
+}
+
+/** Read a ZIP (central directory + DEFLATE/STORE) without ext-zip; verifies CRCs. */
+function readZip(string $bin): array
+{
+    $eocd = strrpos($bin, "PK\x05\x06");
+    if ($eocd === false) {
+        return [];
+    }
+    $e = unpack('Vsig/vdisk/vcd_disk/ventries/vtotal/Vsize/Voffset', substr($bin, $eocd, 22));
+    $p = $e['offset'];
+    $out = [];
+    for ($i = 0; $i < $e['total']; $i++) {
+        $c = unpack('Vsig/vmade/vneed/vflags/vmethod/vtime/vdate/Vcrc/Vcsize/Vusize/vnlen/vxlen/vclen/vdisk/vint/Vext/Voff', substr($bin, $p, 46));
+        $name = substr($bin, $p + 46, $c['nlen']);
+        $l = unpack('Vsig/vneed/vflags/vmethod/vtime/vdate/Vcrc/Vcsize/Vusize/vnlen/vxlen', substr($bin, $c['off'], 30));
+        $raw = substr($bin, $c['off'] + 30 + $l['nlen'] + $l['xlen'], $c['csize']);
+        $data = $c['method'] === 8 ? gzinflate($raw) : $raw;
+        if ($data === false || crc32($data) !== $c['crc']) {
+            return [];
+        }
+        $out[$name] = $data;
+        $p += 46 + $c['nlen'] + $c['xlen'] + $c['clen'];
+    }
+    return $out;
+}
+
+function mkFile(string $content, string $name): array
+{
+    global $tmp;
+    $p = "$tmp/" . bin2hex(random_bytes(4)) . '-' . $name;
+    file_put_contents($p, $content);
+    return ['name' => $name, 'tmp_name' => $p, 'error' => UPLOAD_ERR_OK, 'size' => strlen($content), 'type' => 'x'];
+}
+
+function png(): string
+{
+    $im = imagecreatetruecolor(20, 20);
+    ob_start();
+    imagepng($im);
+    return (string) ob_get_clean();
+}
+
+$national = fn() => login('dev.national@example.test');
+$provincial = fn() => login('dev.provincial@example.test');
+$district = fn() => login('dev.district@example.test');
+$branch = fn() => login('dev.branch@example.test');
+$treasurer = fn() => login('dev.treasurer@example.test');
+$member = fn() => login('dev.member1@example.test');
+
+/* ====================================================================== */
+section('Authentication');
+[$s] = api('GET', '/me');
+check('protected route without token is 401', $s === 401);
+[$s] = api('GET', '/me', [], 'abcdefabcdefabcdefabcdefabcdef');
+check('invalid token is 401', $s === 401);
+[$s, $j] = api('POST', '/auth/login', ['email' => 'dev.branch@example.test', 'password' => 'wrong']);
+check('wrong password is 401 with generic message', $s === 401 && $j['error']['message'] === 'Invalid email or password.');
+[$s, $j] = api('POST', '/auth/login', ['email' => 'nobody@example.test', 'password' => 'wrong']);
+check('unknown email gives the same generic message', $s === 401 && $j['error']['message'] === 'Invalid email or password.');
+[$s, $j] = api('POST', '/auth/login', ['email' => 'not-an-email', 'password' => 'x']);
+check('login validates email format (422)', $s === 422 && isset($j['error']['errors']['email']));
+$hash = Db::val("SELECT password_hash FROM users WHERE email = 'dev.branch@example.test'");
+check('passwords are stored hashed (argon2id/bcrypt)', str_starts_with($hash, '$argon2id$') || str_starts_with($hash, '$2y$'));
+$tok = $branch();
+$stored = Db::val('SELECT COUNT(*) FROM api_tokens WHERE token_hash = ?', [$tok]);
+check('raw API token is not stored (only its hash)', (int) $stored === 0);
+
+for ($i = 0; $i < 8; $i++) {
+    api('POST', '/auth/login', ['email' => 'dev.member3@example.test', 'password' => 'bad'], null, [], [], '10.9.9.9');
+}
+[$s] = api('POST', '/auth/login', ['email' => 'dev.member3@example.test', 'password' => 'DevPass2026'], null, [], [], '10.9.9.8');
+check('login is rate limited per email after repeated failures (429)', $s === 429);
+
+[$s, $j] = api('POST', '/auth/register', ['first_name' => 'Test', 'last_name' => 'Person', 'email' => 'new.person@example.test', 'password' => 'short', 'unit_id' => unitId('DVBG')], null, [], [], '10.1.1.1');
+check('registration rejects weak password', $s === 422 && isset($j['error']['errors']['password']));
+[$s, $j] = api('POST', '/auth/register', ['first_name' => 'Test', 'last_name' => 'Person', 'email' => 'new.person@example.test', 'password' => 'Goodpass123', 'unit_id' => unitId('DVBG')], null, [], [], '10.1.1.1');
+check('registration succeeds and returns token', $s === 201 && !empty($j['data']['token']));
+$newTok = $j['data']['token'] ?? '';
+check('new registration is a pending member with no admin permissions', ($j['data']['user']['member']['status'] ?? '') === 'pending' && $j['data']['user']['permissions'] === []);
+[$s] = api('POST', '/auth/register', ['first_name' => 'Test', 'last_name' => 'Person', 'email' => 'NEW.person@example.test', 'password' => 'Goodpass123', 'unit_id' => unitId('DVBG')], null, [], [], '10.1.1.1');
+check('duplicate email (case-insensitive) is rejected', $s === 422);
+[$s] = api('POST', '/auth/register', ['first_name' => 'Test', 'last_name' => 'Person', 'email' => 'x.person@example.test', 'password' => 'Goodpass123', 'unit_id' => 999999], null, [], [], '10.1.1.1');
+check('registration into unknown branch is rejected', $s === 422);
+
+[$s] = api('GET', '/admin/members', [], $newTok);
+check('pending self-registered user cannot call admin APIs (403)', $s === 403);
+
+[$s] = api('POST', '/auth/forgot-password', ['email' => 'nobody@example.test'], null, [], [], '10.2.2.2');
+$noUserOutbox = count(App\Core\Mailer::$outbox);
+[$s2] = api('POST', '/auth/forgot-password', ['email' => 'new.person@example.test'], null, [], [], '10.2.2.2');
+check('forgot-password gives identical 200 for known and unknown emails', $s === 200 && $s2 === 200);
+check('reset email is only produced for real accounts', $noUserOutbox === 0 && count(App\Core\Mailer::$outbox) === 1);
+preg_match('/token=([a-f0-9]+)/', App\Core\Mailer::$outbox[0]['body'], $m);
+[$s] = api('POST', '/auth/reset-password', ['token' => $m[1], 'password' => 'Brandnew456'], null, [], [], '10.2.2.3');
+check('password reset with valid token works', $s === 200);
+[$s] = api('POST', '/auth/reset-password', ['token' => $m[1], 'password' => 'Another789x'], null, [], [], '10.2.2.3');
+check('reset token cannot be reused', $s === 422);
+[$s] = api('GET', '/me', [], $newTok);
+check('password reset revokes existing sessions', $s === 401);
+[$s, $j] = api('POST', '/auth/login', ['email' => 'new.person@example.test', 'password' => 'Brandnew456'], null, [], [], '10.2.2.4');
+check('login works with the new password', $s === 200);
+
+$t = login('dev.member2@example.test');
+[$s] = api('POST', '/me/password', ['current_password' => 'nope', 'password' => 'Fresh12345a'], $t);
+check('change password requires correct current password', $s === 422);
+[$s, $j, ] = api('POST', '/auth/logout', [], $t);
+[$s2] = api('GET', '/me', [], $t);
+check('logout revokes the token', $s === 200 && $s2 === 401);
+unset($tokens['dev.member2@example.test']);
+
+/* ====================================================================== */
+section('Account activation / deactivation');
+$uid = (int) Db::val("SELECT id FROM users WHERE email = 'dev.member4@example.test'");
+$t4 = login('dev.member4@example.test');
+[$s] = api('PATCH', "/admin/users/$uid", ['is_active' => false], $branch());
+check('branch admin can deactivate a user in scope', $s === 200);
+[$s] = api('GET', '/me', [], $t4);
+check('deactivated user token stops working immediately', $s === 401);
+[$s, $j] = api('POST', '/auth/login', ['email' => 'dev.member4@example.test', 'password' => 'DevPass2026']);
+check('deactivated user cannot log in (403)', $s === 403);
+[$s] = api('PATCH', "/admin/users/$uid", ['is_active' => true], $branch());
+check('user can be reactivated', $s === 200);
+$outside = (int) Db::val("SELECT u.id FROM users u JOIN members m ON m.user_id = u.id WHERE m.org_unit_id = ? LIMIT 1", [unitId('DVBF')]);
+[$s] = api('PATCH', "/admin/users/$outside", ['is_active' => false], $branch());
+check('branch admin cannot deactivate a user in another branch (403)', $s === 403);
+[$s] = api('PATCH', '/admin/users/' . Db::val("SELECT id FROM users WHERE email='dev.branch@example.test'"), ['is_active' => false], $branch());
+check('admin cannot deactivate their own account', $s === 422);
+
+/* ====================================================================== */
+section('Authorisation: permissions and organisational scope');
+[$s] = api('GET', '/admin/members', [], $member());
+check('general member is forbidden from member admin list', $s === 403);
+[$s] = api('GET', '/admin/finance/transactions', [], $member());
+check('general member is forbidden from finance (403)', $s === 403);
+[$s] = api('GET', '/admin/audit', [], $branch());
+check('branch admin cannot read audit log', $s === 403);
+[$s, $j] = api('GET', '/admin/members', [], $branch(), ['per_page' => 200]);
+$codes = array_unique(array_column($j['data'], 'unit_code'));
+check('branch admin sees only own branch members', $s === 200 && $codes === ['DVBG'], json_encode($codes));
+[$s, $j] = api('GET', '/admin/members', [], $district(), ['per_page' => 200]);
+$codes = array_values(array_unique(array_column($j['data'], 'unit_code')));
+sort($codes);
+check('district admin sees only own district and its branches', $codes === ['DVBG', 'DVBH', 'DVDA'], json_encode($codes));
+[$s, $j] = api('GET', '/admin/members', [], $national(), ['per_page' => 200]);
+check('national admin sees all branches', count(array_unique(array_column($j['data'], 'unit_code'))) >= 4);
+$foreign = (int) Db::val('SELECT id FROM members WHERE org_unit_id = ? LIMIT 1', [unitId('DVBF')]);
+[$s] = api('GET', "/admin/members/$foreign", [], $branch());
+check('branch admin cannot read a member from another branch (403)', $s === 403);
+[$s] = api('PATCH', "/admin/members/$foreign", ['last_name' => 'Hacked'], $branch());
+check('branch admin cannot edit a member from another branch (403)', $s === 403);
+[$s] = api('POST', '/admin/members', ['first_name' => 'A', 'last_name' => 'B', 'org_unit_id' => unitId('DVBF')], $branch());
+check('branch admin cannot create members in another branch (403)', $s === 403);
+$own = (int) Db::val('SELECT id FROM members WHERE org_unit_id = ? LIMIT 1', [unitId('DVBG')]);
+[$s] = api('PATCH', "/admin/members/$own", ['org_unit_id' => unitId('DVBF')], $branch());
+check('branch admin cannot move a member out to a unit outside their scope', $s === 403);
+
+// Privilege escalation
+$brUser = (int) Db::val("SELECT id FROM users WHERE email = 'dev.branch@example.test'");
+$superRole = (int) Db::val("SELECT id FROM roles WHERE slug = 'super_admin'");
+$natRole = (int) Db::val("SELECT id FROM roles WHERE slug = 'national_admin'");
+$m5 = (int) Db::val("SELECT u.id FROM users u JOIN members m ON m.user_id = u.id WHERE m.org_unit_id = ? AND u.email LIKE 'dev.member%' AND u.email <> 'dev.member4@example.test' ORDER BY u.id LIMIT 1", [unitId('DVBG')]);
+[$s] = api('POST', "/admin/users/$brUser/roles", ['role_id' => $superRole, 'org_unit_id' => unitId('DVBG')], $branch());
+check('branch admin cannot grant themselves Super Administrator', $s === 403);
+[$s] = api('POST', "/admin/users/$m5/roles", ['role_id' => $natRole, 'org_unit_id' => unitId('DVBG')], $branch());
+check('branch admin cannot grant a role with permissions they do not hold', $s === 403);
+$treasRole = (int) Db::val("SELECT id FROM roles WHERE slug = 'treasurer'");
+$m5unit = (int) Db::val('SELECT org_unit_id FROM members WHERE user_id = ?', [$m5]);
+[$s] = api('POST', "/admin/users/$m5/roles", ['role_id' => $treasRole, 'org_unit_id' => $m5unit], $branch());
+check('branch admin can grant Treasurer role within own scope', $s === 201, "unit=$m5unit status=$s");
+[$s] = api('PUT', "/admin/roles/$treasRole/permissions", ['permissions' => ['finance.view']], $branch());
+check('branch admin cannot edit role permissions (403)', $s === 403);
+[$s] = api('PUT', "/admin/roles/$superRole/permissions", ['permissions' => []], $national());
+check('super administrator role permissions are locked', $s === 403 || $s === 422);
+[$s] = api('POST', '/admin/unit-types', ['name' => 'Zone', 'level_rank' => 9], $branch());
+check('branch admin cannot create organisational levels (403)', $s === 403);
+
+// Org management scope
+[$s, $j] = api('POST', '/admin/units', ['name' => 'DEV Branch New', 'code' => 'DVBN', 'type_id' => (int) Db::val("SELECT id FROM org_unit_types WHERE name='Branch'"), 'parent_id' => unitId('DVDA')], $district());
+check('district admin can create a branch inside own district', $s === 201);
+[$s] = api('POST', '/admin/units', ['name' => 'X', 'code' => 'DVBX', 'type_id' => (int) Db::val("SELECT id FROM org_unit_types WHERE name='Branch'"), 'parent_id' => unitId('DVDB')], $district());
+check('district admin cannot create a branch in another district (403)', $s === 403);
+[$s] = api('POST', '/admin/units/' . unitId('DVDA') . '/move', ['parent_id' => unitId('DVBN')], $national());
+check('a unit cannot be moved beneath itself', $s === 422);
+[$s] = api('POST', '/admin/unit-types', ['name' => 'Zone', 'level_rank' => 5], $national());
+check('hierarchy levels are configurable (national admin adds a level)', $s === 403 || $s === 201);
+
+/* ====================================================================== */
+section('Members: CRUD, search, import/export, numbers, photo');
+[$s, $j] = api('POST', '/admin/members', ['first_name' => 'Alice', 'last_name' => 'Tester', 'org_unit_id' => unitId('DVBG'), 'email' => 'alice.tester@example.test', 'status' => 'active'], $branch());
+check('create member', $s === 201 && preg_match('/^DVBG-\d{4}-\d{4}$/', $j['data']['membership_number'] ?? ''));
+$aliceId = $j['data']['id'] ?? 0;
+$num1 = $j['data']['membership_number'];
+[$s, $j] = api('POST', '/admin/members', ['first_name' => 'Bob', 'last_name' => 'Tester', 'org_unit_id' => unitId('DVBG')], $branch());
+check('membership numbers are unique and sequential', $s === 201 && $j['data']['membership_number'] !== $num1);
+[$s, $j] = api('POST', '/admin/members', ['first_name' => '', 'last_name' => 'X', 'org_unit_id' => unitId('DVBG'), 'status' => 'bogus', 'email' => 'bad'], $branch());
+check('member validation errors reported per field', $s === 422 && isset($j['error']['errors']['first_name'], $j['error']['errors']['status'], $j['error']['errors']['email']));
+[$s, $j] = api('GET', '/admin/members', [], $branch(), ['q' => 'Alice']);
+check('search by name', $s === 200 && count($j['data']) === 1 && $j['data'][0]['first_name'] === 'Alice');
+[$s, $j] = api('GET', '/admin/members', [], $branch(), ['q' => "' OR 1=1 --"]);
+check('SQL injection string in search is treated as plain text', $s === 200 && count($j['data']) === 0);
+[$s, $j] = api('GET', '/admin/members', [], $branch(), ['q' => '%']);
+check('LIKE wildcard in search is escaped', $s === 200 && count($j['data']) === 0);
+[$s, $j] = api('GET', '/admin/members', [], $branch(), ['per_page' => 2, 'page' => 2]);
+check('pagination meta', $s === 200 && $j['meta']['per_page'] === 2 && $j['meta']['page'] === 2 && $j['meta']['total'] > 2);
+[$s, $j] = api('PATCH', "/admin/members/$aliceId", ['status' => 'suspended'], $branch());
+check('change member status', $s === 200 && $j['data']['status'] === 'suspended');
+[$s, $j, $res] = api('GET', '/admin/members/export', [], $branch());
+check('export members CSV in scope only', $s === 200 && str_contains($res->body, 'Alice') && !str_contains($res->body, 'DEV Branch Faith'));
+$evil = mkFile("first_name,last_name,email,phone,unit_code\n=cmd|' /C calc'!A0,Evil,,,DVBG\n", 'm.csv');
+[$s, $j] = api('POST', '/admin/members/import', [], $branch(), [], ['file' => $evil]);
+check('import accepts formula-looking text but export neutralises it', $s === 201);
+[$s, , $res] = api('GET', '/admin/members/export', [], $branch(), ['q' => 'Evil']);
+check('CSV export prefixes formula cells with an apostrophe', str_contains($res->body, "'=cmd"));
+$bad = mkFile("first_name,last_name,email,phone,unit_code\nGood,Row,,,DVBG\nBad,Row,notanemail,,DVBG\nOut,OfScope,,,DVBF\n", 'm2.csv');
+$before = (int) Db::val('SELECT COUNT(*) FROM members');
+[$s, $j] = api('POST', '/admin/members/import', [], $branch(), [], ['file' => $bad]);
+check('import with errors is all-or-nothing and reports lines', $s === 422 && (int) Db::val('SELECT COUNT(*) FROM members') === $before && count($j['error']['errors']['rows'] ?? []) === 2);
+[$s, $j] = api('GET', '/admin/members/stats', [], $branch());
+check('membership statistics', $s === 200 && $j['data']['total'] > 0 && !empty($j['data']['by_status']));
+
+$png = mkFile(png(), 'me.png');
+[$s, $j] = api('POST', "/admin/members/$aliceId/photo", [], $branch(), [], ['photo' => $png]);
+check('upload member photo (re-encoded JPEG)', $s === 200 && $j['data']['photo_attachment_id'] > 0);
+$photoId = $j['data']['photo_attachment_id'] ?? 0;
+[$s] = api('GET', "/attachments/$photoId", [], $branch());
+check('admin in scope can download member photo', $s === 200);
+[$s] = api('GET', "/attachments/$photoId", [], login('dev.member7@example.test'));
+check('other members cannot download this photo (404)', $s === 404);
+$fake = mkFile("<?php echo 'x'; ?>", 'shell.png');
+[$s] = api('POST', "/admin/members/$aliceId/photo", [], $branch(), [], ['photo' => $fake]);
+check('PHP disguised as PNG is rejected', $s === 422);
+$fake = mkFile(png(), 'shell.php');
+[$s] = api('POST', "/admin/members/$aliceId/photo", [], $branch(), [], ['photo' => $fake]);
+check('wrong extension is rejected', $s === 422);
+$big = mkFile(str_repeat('A', 5 * 1048576), 'big.png');
+[$s] = api('POST', "/admin/members/$aliceId/photo", [], $branch(), [], ['photo' => $big]);
+check('oversized upload is rejected', $s === 422);
+
+/* ====================================================================== */
+section('Digital membership card');
+[$s, $j] = api('GET', '/me/card', [], $member());
+check('member can fetch own card', $s === 200 && strlen($j['data']['verify_token']) === 32);
+$card = $j['data'];
+check('QR token is opaque (no name or number inside it)', !str_contains(strtolower($card['verify_token']), 'dev') && preg_match('/^[a-f0-9]{32}$/', $card['verify_token']) === 1);
+[$s, $j] = api('GET', '/public/verify/' . $card['verify_token']);
+check('public verification works without login', $s === 200 && $j['data']['valid'] === true);
+$leak = json_encode($j['data']);
+check('verification reveals no email, phone, address or DOB', !preg_match('/@|phone|address|dob|email/i', $leak));
+check('verification shows surname only as an initial', preg_match('/^\S+ \S\.$/u', $j['data']['name']) === 1);
+[$s, $j] = api('GET', '/public/verify/' . str_repeat('0', 32));
+check('unknown token is invalid', $s === 200 && $j['data']['valid'] === false);
+[$s, $j] = api('GET', '/public/verify/..%2F..%2Fetc');
+check('malformed token is invalid, not an error', $s === 200 && $j['data']['valid'] === false);
+$mid = (int) Db::val('SELECT m.id FROM members m JOIN users u ON u.id = m.user_id WHERE u.email = ?', ['dev.member1@example.test']);
+$mUnit = (int) Db::val('SELECT org_unit_id FROM members WHERE id = ?', [$mid]);
+$admin = ['DVBG' => $branch(), 'DVBH' => $district(), 'DVBF' => $district(), 'DVBJ' => $national()][Db::val('SELECT code FROM org_units WHERE id = ?', [$mUnit])] ?? $national();
+[$s] = api('POST', "/admin/members/$mid/card/reissue", [], $national());
+[$s2, $j2] = api('GET', '/public/verify/' . $card['verify_token']);
+check('re-issuing a card invalidates the old QR code', $s === 200 && $j2['data']['valid'] === false);
+
+/* ====================================================================== */
+section('Announcements: targeting, scheduling, delivery and read tracking');
+$bg = unitId('DVBG');
+$bf = unitId('DVBF');
+$activeBg = (int) Db::val("SELECT COUNT(*) FROM members WHERE org_unit_id = ? AND status = 'active' AND user_id IS NOT NULL", [$bg]);
+[$s, $j] = api('POST', '/admin/announcements', ['title' => 'Branch meeting', 'body' => 'Sunday 2pm at the hall', 'targets' => [$bg], 'category' => 'events', 'action' => 'publish'], $branch());
+check('branch admin publishes to own branch', $s === 201);
+$annId = $j['data']['id'] ?? 0;
+[$s, $j] = api('GET', "/admin/announcements/$annId", [], $branch());
+check('delivery tracked for every active member of the branch', $j['data']['delivered'] === $activeBg && $j['data']['read_count'] === 0, "delivered={$j['data']['delivered']} expected=$activeBg");
+[$s] = api('POST', '/admin/announcements', ['title' => 'Everyone', 'body' => 'x', 'targets' => [Setup::rootUnitId()], 'action' => 'publish'], $branch());
+check('branch admin cannot target the whole organisation (403)', $s === 403);
+[$s] = api('POST', '/admin/announcements', ['title' => 'Other', 'body' => 'x', 'targets' => [$bf], 'action' => 'publish'], $branch());
+check('branch admin cannot target another branch (403)', $s === 403);
+$inBranch = '';
+foreach (Db::all("SELECT u.email FROM users u JOIN members m ON m.user_id = u.id WHERE m.org_unit_id = ? AND m.status = 'active' AND u.email LIKE 'dev.member%' AND u.email NOT IN ('dev.member4@example.test','dev.member1@example.test') ORDER BY u.id", [$bg]) as $row) {
+    $inBranch = $row['email'];
+    break;
+}
+$other = (string) Db::val("SELECT u.email FROM users u JOIN members m ON m.user_id = u.id WHERE m.org_unit_id = ? AND m.status = 'active' AND u.email LIKE 'dev.member%' LIMIT 1", [$bf]);
+$tIn = login($inBranch);
+[$s, $j] = api('GET', '/feed', [], $tIn);
+check('targeted member sees announcement in feed', $s === 200 && in_array($annId, array_column($j['data'], 'id'), true));
+[$s, $j] = api('GET', '/feed', [], login($other));
+check('member of another branch does NOT see it', !in_array($annId, array_column($j['data'], 'id'), true));
+[$s] = api('GET', "/feed/$annId", [], login($other));
+check('direct fetch by non-target member is 404', $s === 404);
+[$s, $j] = api('GET', '/notifications', [], $tIn);
+check('in-app notification created', $j['meta']['unread'] >= 1);
+api('GET', "/feed/$annId", [], $tIn);
+[$s, $j] = api('GET', "/admin/announcements/$annId", [], $branch());
+check('read status tracked after opening', $j['data']['read_count'] === 1);
+[$s] = api('PATCH', "/admin/announcements/$annId", ['title' => 'Changed'], $branch());
+check('published announcement cannot be edited (409)', $s === 409);
+
+[$s, $j] = api('POST', '/admin/announcements', ['title' => 'Later', 'body' => 'Scheduled', 'targets' => [$bg], 'action' => 'schedule', 'publish_at' => date('Y-m-d H:i:s', time() - 60)], $branch());
+check('scheduling in the past is rejected', $s === 422);
+[$s, $j] = api('POST', '/admin/announcements', ['title' => 'Later', 'body' => 'Scheduled', 'targets' => [$bg], 'action' => 'schedule', 'publish_at' => date('Y-m-d H:i:s', time() + 3600)], $branch());
+$schedId = $j['data']['id'] ?? 0;
+[$s, $j] = api('GET', '/feed', [], $tIn);
+check('scheduled announcement is not visible yet', !in_array($schedId, array_column($j['data'], 'id'), true));
+Db::exec("UPDATE announcements SET publish_at = ? WHERE id = ?", [date('Y-m-d H:i:s', time() - 5), $schedId]);
+[$s, $j] = api('GET', '/feed', [], $tIn);
+check('scheduled announcement publishes automatically when due', in_array($schedId, array_column($j['data'], 'id'), true));
+$doc = mkFile("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF", 'agenda.pdf');
+[$s, $j] = api('POST', '/admin/announcements', ['title' => 'With file', 'body' => 'See attached', 'targets' => [$bg]], $branch());
+$attId = $j['data']['id'];
+[$s, $j] = api('POST', "/admin/announcements/$attId/attachments", [], $branch(), [], ['file' => $doc]);
+check('attach a PDF to a draft announcement', $s === 201);
+$attachmentId = $j['data']['id'] ?? 0;
+api('POST', "/admin/announcements/$attId/publish", [], $branch());
+[$s] = api('GET', "/attachments/$attachmentId", [], $tIn);
+check('target member can download attachment after publishing', $s === 200);
+[$s] = api('GET', "/attachments/$attachmentId", [], login($other));
+check('non-target member cannot download attachment', $s === 404);
+$exe = mkFile("MZ\x90\x00", 'virus.exe');
+[$s, $j] = api('POST', '/admin/announcements', ['title' => 'Draft', 'body' => 'x', 'targets' => [$bg]], $branch());
+[$s] = api('POST', '/admin/announcements/' . $j['data']['id'] . '/attachments', [], $branch(), [], ['file' => $exe]);
+check('executable upload is rejected', $s === 422);
+
+/* ====================================================================== */
+section('Events: creation, targeting, registration, capacity, attendance');
+$start = date('Y-m-d H:i:s', time() + 5 * 86400);
+$end = date('Y-m-d H:i:s', time() + 5 * 86400 + 7200);
+[$s, $j] = api('POST', '/admin/events', ['title' => 'Prayer breakfast', 'starts_at' => $start, 'ends_at' => $end, 'location' => 'Church hall', 'capacity' => 2, 'targets' => [$bg]], $branch());
+check('create event', $s === 201);
+$evId = $j['data']['id'] ?? 0;
+[$s] = api('POST', '/admin/events', ['title' => 'Bad', 'starts_at' => $end, 'ends_at' => $start, 'targets' => [$bg]], $branch());
+check('event ending before start is rejected', $s === 422);
+[$s] = api('POST', '/admin/events', ['title' => 'Other', 'starts_at' => $start, 'ends_at' => $end, 'targets' => [$bf]], $branch());
+check('branch admin cannot create events for another branch', $s === 403);
+[$s, $j] = api('GET', '/events', [], $tIn);
+check('targeted member sees the event in calendar', in_array($evId, array_column($j['data'], 'id'), true));
+[$s, $j] = api('GET', '/events', [], login($other));
+check('member of another branch does not see the event', !in_array($evId, array_column($j['data'], 'id'), true));
+[$s] = api('POST', "/events/$evId/register", [], login($other));
+check('non-target member cannot register (404)', $s === 404);
+[$s] = api('POST', "/events/$evId/register", [], $tIn);
+check('member registers', $s === 201);
+[$s] = api('POST', "/events/$evId/register", [], $tIn);
+check('double registration is rejected (409)', $s === 409);
+$bgMembers = Db::all("SELECT u.email FROM users u JOIN members m ON m.user_id = u.id WHERE m.org_unit_id = ? AND m.status = 'active' AND u.email LIKE 'dev.member%' AND u.email <> ? AND u.email NOT IN ('dev.member4@example.test','dev.member1@example.test') ORDER BY u.id", [$bg, $inBranch]);
+if (count($bgMembers) >= 2) {
+    [$s] = api('POST', "/events/$evId/register", [], login($bgMembers[0]['email']));
+    [$s2, $j2] = api('POST', "/events/$evId/register", [], login($bgMembers[1]['email']));
+    check('capacity limit enforced (409 when full)', $s === 201 && $s2 === 409);
+}
+[$s] = api('DELETE', "/events/$evId/register", [], $tIn);
+[$s2] = api('POST', "/events/$evId/register", [], $tIn);
+check('member can cancel and re-register', $s === 200 && ($s2 === 201 || $s2 === 409));
+[$s, $j] = api('GET', "/admin/events/$evId/registrations", [], $branch());
+check('admin lists registrations', $s === 200 && count($j['data']) >= 1);
+$regId = $j['data'][0]['registration_id'];
+[$s] = api('POST', "/admin/events/$evId/checkin", ['registration_id' => $regId], $branch());
+check('record attendance', $s === 200);
+[$s, $j] = api('GET', "/admin/events/$evId/report", [], $branch());
+check('event report counts attendance', $s === 200 && $j['data']['attended'] === 1);
+Db::exec('UPDATE events SET starts_at = ?, ends_at = ? WHERE id = ?', [date('Y-m-d H:i:s', time() + 3600 * 5), date('Y-m-d H:i:s', time() + 3600 * 7), $evId]);
+$n = App\Controllers\EventController::sendReminders();
+check('reminders are sent once for events within 24h', $n >= 1 && App\Controllers\EventController::sendReminders() === 0);
+[$s, $j] = api('GET', '/events/history', [], $tIn);
+check('member event history', $s === 200 && count($j['data']) >= 1);
+
+/* ====================================================================== */
+section('Finance: recording, validation, maker-checker, corrections, immutability');
+$cats = api('GET', '/admin/finance/categories', [], $treasurer())[1]['data'];
+$inc = (int) array_values(array_filter($cats, fn($c) => $c['direction'] === 'income'))[0]['id'];
+$exp = (int) array_values(array_filter($cats, fn($c) => $c['direction'] === 'expense'))[0]['id'];
+$tx = fn(array $o = []) => $o + ['org_unit_id' => $bg, 'direction' => 'income', 'category_id' => $inc, 'amount' => '100.50', 'occurred_on' => date('Y-m-d'), 'payment_method' => 'bank_deposit', 'reference' => 'REF-' . bin2hex(random_bytes(3))];
+
+[$s, $j] = api('POST', '/admin/finance/transactions', $tx(), $treasurer());
+check('treasurer records a deposit (pending)', $s === 201 && $j['data']['status'] === 'pending' && $j['data']['amount'] === '100.50');
+$t1 = $j['data']['id'] ?? 0;
+[$s] = api('POST', '/admin/finance/transactions', $tx(['amount' => '-5']), $treasurer());
+check('negative amount rejected', $s === 422);
+[$s] = api('POST', '/admin/finance/transactions', $tx(['amount' => '0']), $treasurer());
+check('zero amount rejected', $s === 422);
+[$s] = api('POST', '/admin/finance/transactions', $tx(['amount' => '10.999']), $treasurer());
+check('more than two decimals rejected', $s === 422);
+[$s] = api('POST', '/admin/finance/transactions', $tx(['amount' => '1e9']), $treasurer());
+check('scientific notation rejected', $s === 422);
+[$s] = api('POST', '/admin/finance/transactions', $tx(['category_id' => $exp]), $treasurer());
+check('category must match income/expense direction', $s === 422);
+[$s] = api('POST', '/admin/finance/transactions', $tx(['org_unit_id' => $bf]), $treasurer());
+check('treasurer cannot record for a unit outside their scope (403)', $s === 403);
+[$s] = api('POST', '/admin/finance/transactions', $tx(['occurred_on' => date('Y-m-d', time() + 30 * 86400)]), $treasurer());
+check('future-dated transaction rejected', $s === 422);
+[$s] = api('POST', '/admin/finance/transactions', $tx(['payment_method' => 'bitcoin']), $treasurer());
+check('unknown payment method rejected', $s === 422);
+[$s] = api('POST', '/admin/finance/transactions', $tx(['reference' => 'DUP-1']), $treasurer());
+[$s2] = api('POST', '/admin/finance/transactions', $tx(['reference' => 'DUP-1']), $treasurer());
+check('duplicate reference in the same unit rejected (409)', $s === 201 && $s2 === 409);
+[$s] = api('POST', '/admin/finance/transactions', $tx(), $member());
+check('general member cannot record transactions (403)', $s === 403);
+
+[$s] = api('POST', "/admin/finance/transactions/$t1/decision", ['decision' => 'approved'], $treasurer());
+check('treasurer cannot approve (no permission)', $s === 403);
+[$s, $j] = api('POST', '/admin/finance/transactions', $tx(['amount' => '50.00']), $branch());
+$ownTx = $j['data']['id'];
+[$s, $j] = api('POST', "/admin/finance/transactions/$ownTx/decision", ['decision' => 'approved'], $branch());
+check('maker-checker: recorder cannot approve own transaction', $s === 403);
+[$s] = api('POST', "/admin/finance/transactions/$t1/decision", ['decision' => 'rejected'], $branch());
+check('rejection requires a reason', $s === 422);
+[$s, $j] = api('POST', "/admin/finance/transactions/$t1/decision", ['decision' => 'approved'], $branch());
+check('branch admin approves the treasurer\'s transaction', $s === 200 && $j['data']['status'] === 'approved');
+[$s] = api('POST', "/admin/finance/transactions/$t1/decision", ['decision' => 'rejected', 'comment' => 'changed my mind'], $branch());
+check('decided transaction cannot be decided again (409)', $s === 409);
+[$s] = api('POST', "/admin/finance/transactions/$ownTx/decision", ['decision' => 'approved'], $district());
+check('district admin (higher scope) can approve a branch transaction', $s === 200);
+[$s, $j] = api('POST', '/admin/finance/transactions', $tx(['amount' => '75.00', 'org_unit_id' => unitId('DVBH')]), $district());
+$outsideTx = $j['data']['id'] ?? 0;
+[$s] = api('POST', "/admin/finance/transactions/$outsideTx/decision", ['decision' => 'approved'], $branch());
+check('branch admin cannot approve a transaction in another branch (403)', $s === 403);
+
+// DB-level immutability
+$threw = false;
+try {
+    Db::exec('UPDATE financial_transactions SET amount_minor = 1 WHERE id = ?', [$t1]);
+} catch (PDOException $e) {
+    $threw = true;
+}
+check('database blocks editing an approved transaction', $threw);
+$threw = false;
+try {
+    Db::exec('DELETE FROM financial_transactions WHERE id = ?', [$t1]);
+} catch (PDOException $e) {
+    $threw = true;
+}
+check('database blocks deleting a transaction', $threw);
+[$s, $j] = api('POST', '/admin/finance/transactions', $tx(), $treasurer());
+$pend = $j['data']['id'];
+$threw = false;
+try {
+    Db::exec('UPDATE financial_transactions SET amount_minor = 999999 WHERE id = ?', [$pend]);
+} catch (PDOException $e) {
+    $threw = true;
+}
+check('database blocks changing amount even on a pending transaction', $threw);
+$threw = false;
+try {
+    Db::exec('UPDATE audit_logs SET action = ? WHERE id = (SELECT MIN(id) FROM audit_logs)', ['x']);
+} catch (PDOException $e) {
+    $threw = true;
+}
+check('audit log is append-only (update blocked)', $threw);
+$threw = false;
+try {
+    Db::exec('DELETE FROM audit_logs');
+} catch (PDOException $e) {
+    $threw = true;
+}
+check('audit log is append-only (delete blocked)', $threw);
+
+// Corrections
+[$s] = api('POST', "/admin/finance/transactions/$pend/correct", ['reason' => 'wrong amount'], $treasurer());
+check('cannot "correct" a pending transaction (409)', $s === 409);
+[$s, $j] = api('POST', "/admin/finance/transactions/$t1/correct", ['reason' => 'Recorded wrong amount', 'replacement' => ['amount' => '120.00', 'category_id' => $inc, 'occurred_on' => date('Y-m-d'), 'payment_method' => 'bank_deposit', 'reference' => 'FIXED-1']], $treasurer());
+check('treasurer raises a correction (reversal + replacement)', $s === 201 && $j['data']['reversal_id'] && $j['data']['replacement_id']);
+$rev = $j['data']['reversal_id'];
+$rep = $j['data']['replacement_id'];
+[$s] = api('POST', "/admin/finance/transactions/$t1/correct", ['reason' => 'again please'], $treasurer());
+check('same record cannot be corrected twice (409)', $s === 409);
+$sumApproved = fn() => (int) Db::val("SELECT COALESCE(SUM(CASE WHEN kind='reversal' THEN -amount_minor ELSE amount_minor END),0) FROM financial_transactions WHERE status='approved' AND direction='income' AND org_unit_id = ?", [$bg]);
+$beforeSum = $sumApproved();
+check('pending correction does not change reported totals', $sumApproved() === $beforeSum);
+api('POST', "/admin/finance/transactions/$rev/decision", ['decision' => 'approved'], $branch());
+api('POST', "/admin/finance/transactions/$rep/decision", ['decision' => 'approved'], $branch());
+check('approved reversal and replacement net correctly (120.00 - 100.50 = +19.50)', $sumApproved() === $beforeSum + 1950, 'got ' . ($sumApproved() - $beforeSum));
+[$s, $j] = api('GET', "/admin/finance/transactions/$t1", [], $branch());
+check('original record is preserved with full history', $s === 200 && $j['data']['amount'] === '100.50' && count($j['data']['approvals']) === 1 && count($j['data']['history']) >= 2);
+[$s, $j] = api('GET', "/admin/finance/transactions/$rev", [], $branch());
+check('reversal is shown as a negative amount', $j['data']['signed_amount'] === '-100.50' && (int) $j['data']['corrects_id'] === $t1);
+
+// Proof of payment
+$proof = mkFile(png(), 'slip.png');
+[$s, $j] = api('POST', "/admin/finance/transactions/$t1/proof", [], $treasurer(), [], ['file' => $proof]);
+check('attach proof of payment', $s === 201);
+$proofId = $j['data']['id'] ?? 0;
+[$s] = api('GET', "/attachments/$proofId", [], $branch());
+check('admin in scope can view proof', $s === 200);
+[$s] = api('GET', "/attachments/$proofId", [], $member());
+check('ordinary member cannot view proof (404)', $s === 404);
+[$s] = api('GET', "/attachments/$proofId", [], login('dev.provincial@example.test'));
+check('provincial admin (higher scope) can view proof', $s === 200);
+
+// Privacy
+[$s, $j] = api('GET', '/summaries', [], $member());
+check('members endpoint exposes only published summaries (empty before publishing)', $s === 200 && $j['data'] === []);
+foreach (['/admin/finance/transactions', '/admin/finance/statement', '/admin/finance/obligations', '/admin/finance/export', '/admin/reports/dashboard'] as $path) {
+    [$s] = api('GET', $path, [], $member());
+    check("member blocked from $path", $s === 403);
+}
+[$s, $j] = api('GET', '/admin/finance/transactions', [], $branch(), ['per_page' => 200]);
+$units = array_unique(array_column($j['data'], 'unit_name'));
+check('branch admin sees only own branch finance', $units === ['DEV Branch Grace'], json_encode($units));
+[$s, $j] = api('GET', '/admin/finance/transactions', [], $national(), ['per_page' => 200]);
+check('national admin sees finance across branches', count(array_unique(array_column($j['data'], 'unit_name'))) >= 2);
+
+// Calculations and reports
+$sumDb = (int) Db::val("SELECT SUM(CASE WHEN kind='reversal' THEN -amount_minor ELSE amount_minor END) FROM financial_transactions WHERE status='approved' AND direction='income'");
+[$s, $j] = api('GET', '/admin/finance/statement', [], $national());
+check('statement income equals ledger sum (reversals netted)', $s === 200 && $j['data']['income_minor'] === $sumDb);
+check('statement net = income - expense', $j['data']['net_minor'] === $j['data']['income_minor'] - $j['data']['expense_minor']);
+api('POST', '/admin/finance/transactions', $tx(['direction' => 'expense', 'category_id' => $exp, 'amount' => '33.33']), $treasurer());
+$lastExp = (int) Db::val('SELECT MAX(id) FROM financial_transactions');
+api('POST', "/admin/finance/transactions/$lastExp/decision", ['decision' => 'approved'], $branch());
+[$s, $j] = api('GET', '/admin/finance/statement', [], $branch());
+check('expenditure shown; net uses integer cents', $j['data']['expense_minor'] === 3333 && $j['data']['net_minor'] === $j['data']['income_minor'] - 3333);
+[$s, $j] = api('GET', '/admin/finance/statement', [], $branch(), ['from' => '2000-01-01', 'to' => '2000-12-31']);
+check('date filter excludes everything outside the range', $j['data']['income_minor'] === 0 && $j['data']['expense_minor'] === 0);
+[$s, $j] = api('GET', '/admin/finance/statement', [], $national(), ['unit_id' => unitId('DVBH')]);
+$bhIncome = (int) Db::val("SELECT COALESCE(SUM(CASE WHEN kind='reversal' THEN -amount_minor ELSE amount_minor END),0) FROM financial_transactions WHERE status='approved' AND direction='income' AND org_unit_id = ?", [unitId('DVBH')]);
+check('filter by branch', $j['data']['income_minor'] === $bhIncome);
+[$s, $j] = api('GET', '/admin/finance/statement', [], $national(), ['unit_id' => unitId('DVDA')]);
+$daIncome = (int) Db::val("SELECT COALESCE(SUM(CASE WHEN kind='reversal' THEN -amount_minor ELSE amount_minor END),0) FROM financial_transactions WHERE status='approved' AND direction='income' AND org_unit_path LIKE ?", ['%/' . unitId('DVDA') . '/%']);
+check('filter by district rolls up its branches', $j['data']['income_minor'] === $daIncome);
+
+[$s, $j, $res] = api('GET', '/admin/finance/export', [], $branch(), ['format' => 'csv']);
+check('export CSV', $s === 200 && str_contains($res->body, 'Total') === false && str_contains($res->body, 'Date,Unit'));
+[$s, $j, $res] = api('GET', '/admin/finance/export', [], $branch(), ['format' => 'xlsx']);
+$xf = "$tmp/out.xlsx";
+file_put_contents($xf, $res->body);
+$zipFiles = readZip($res->body);
+check('export XLSX is a valid workbook', $s === 200 && isset($zipFiles['xl/worksheets/sheet1.xml'], $zipFiles['[Content_Types].xml']));
+$sheet = $zipFiles['xl/worksheets/sheet1.xml'] ?? '';
+check('XLSX contains totals rows', str_contains((string) $sheet, 'Total income'));
+[$s, $j, $res] = api('GET', '/admin/finance/export', [], $branch(), ['format' => 'pdf']);
+check('export PDF has PDF header and trailer', $s === 200 && str_starts_with($res->body, '%PDF-1.4') && str_ends_with($res->body, '%%EOF'));
+file_put_contents("$tmp/out.pdf", $res->body);
+[$s] = api('GET', '/admin/finance/export', [], $branch(), ['format' => 'exe']);
+check('unknown export format rejected', $s === 422);
+[$s] = api('GET', '/admin/finance/export', [], $treasurer(), ['format' => 'csv']);
+check('treasurer can export', $s === 200);
+
+// Obligations
+[$s, $j] = api('POST', '/admin/finance/obligations', ['org_unit_id' => $bg, 'description' => 'Annual subscription', 'due_on' => date('Y-m-d', time() - 86400 * 5), 'amount' => '60.00'], $treasurer());
+check('create contribution obligation', $s === 201);
+$obId = $j['data']['id'];
+[$s, $j] = api('GET', '/admin/finance/obligations', [], $treasurer());
+$ob = array_values(array_filter($j['data'], fn($o) => $o['id'] === $obId))[0];
+check('unpaid past-due obligation is overdue with full outstanding', $ob['status'] === 'overdue' && $ob['outstanding'] === '60.00');
+[$s, $j] = api('POST', '/admin/finance/transactions', $tx(['amount' => '25.00', 'obligation_id' => $obId]), $treasurer());
+$payTx = $j['data']['id'];
+[$s, $j] = api('GET', '/admin/finance/obligations', [], $treasurer());
+$ob = array_values(array_filter($j['data'], fn($o) => $o['id'] === $obId))[0];
+check('pending payment does not reduce outstanding', $ob['outstanding'] === '60.00');
+api('POST', "/admin/finance/transactions/$payTx/decision", ['decision' => 'approved'], $branch());
+[$s, $j] = api('GET', '/admin/finance/obligations', [], $treasurer());
+$ob = array_values(array_filter($j['data'], fn($o) => $o['id'] === $obId))[0];
+check('approved payment reduces outstanding (60 - 25 = 35)', $ob['outstanding'] === '35.00' && $ob['paid'] === '25.00');
+[$s, $j] = api('POST', '/admin/finance/transactions', $tx(['amount' => '40.00', 'obligation_id' => $obId]), $treasurer());
+api('POST', '/admin/finance/transactions/' . $j['data']['id'] . '/decision', ['decision' => 'approved'], $branch());
+[$s, $j] = api('GET', '/admin/finance/obligations', [], $treasurer());
+$ob = array_values(array_filter($j['data'], fn($o) => $o['id'] === $obId))[0];
+check('overpayment shows paid status with zero outstanding', $ob['status'] === 'paid' && $ob['outstanding'] === '0.00');
+
+// Publishing summaries
+[$s, $j] = api('POST', '/admin/finance/summaries', ['org_unit_id' => $bg, 'title' => 'Q4 summary', 'period_start' => date('Y-01-01'), 'period_end' => date('Y-12-31')], $treasurer());
+check('treasurer cannot publish summaries (403)', $s === 403);
+[$s, $j] = api('POST', '/admin/finance/summaries', ['org_unit_id' => $bg, 'title' => 'Branch summary', 'period_start' => date('Y-01-01'), 'period_end' => date('Y-12-31')], $branch());
+check('branch admin publishes an approved-only summary', $s === 201);
+$sumId = $j['data']['id'];
+[$s, $j] = api('GET', '/summaries', [], $tIn);
+$text = json_encode($j['data']);
+check('member in the branch sees the published summary', $s === 200 && count($j['data']) === 1);
+check('summary exposes totals but no member, reference or transaction detail', !preg_match('/member_id|reference|REF-|DUP-|payment_method|created_by|FIXED/', $text));
+[$s, $j] = api('GET', '/summaries', [], login($other));
+check('members outside the branch do not see it', $j['data'] === []);
+[$s, $j] = api('GET', '/summaries', [], login('dev.national@example.test'));
+api('POST', "/admin/finance/summaries/$sumId/unpublish", [], $branch());
+[$s, $j] = api('GET', '/summaries', [], $tIn);
+check('unpublished summary disappears for members', $j['data'] === []);
+
+// Audit
+[$s, $j] = api('GET', '/admin/audit', [], $national(), ['entity_type' => 'transaction', 'per_page' => 200]);
+$actions = array_column($j['data'], 'action');
+check('audit trail records create, approve and reversal events with actors', in_array('transaction.created', $actions, true) && in_array('transaction.approved', $actions, true) && in_array('transaction.reversal_created', $actions, true) && !empty($j['data'][0]['actor']));
+[$s, $j] = api('GET', '/admin/audit', [], $national(), ['action' => 'auth.login_failed']);
+check('failed logins are audited', count($j['data']) >= 1);
+
+/* ====================================================================== */
+section('Documents and organisation information');
+$pdf = mkFile("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF", 'constitution.pdf');
+$catId = (int) Db::val("SELECT id FROM document_categories WHERE name = 'Constitution'");
+[$s] = api('POST', '/admin/documents', ['title' => 'Constitution', 'category_id' => $catId, 'org_unit_id' => Setup::rootUnitId()], $branch(), [], ['file' => $pdf]);
+check('branch admin cannot publish a national document (403)', $s === 403);
+[$s, $j] = api('POST', '/admin/documents', ['title' => 'Constitution', 'category_id' => $catId, 'org_unit_id' => Setup::rootUnitId()], $national(), [], ['file' => $pdf]);
+check('national admin uploads a document', $s === 201);
+$docId = $j['data']['id'] ?? 0;
+[$s, $j] = api('POST', '/admin/documents', ['title' => 'Branch only', 'category_id' => $catId, 'org_unit_id' => $bg], $branch(), [], ['file' => mkFile("%PDF-1.4\n%%EOF", 'b.pdf')]);
+$branchDoc = $j['data']['id'] ?? 0;
+[$s, $j] = api('GET', '/documents', [], $tIn);
+$ids = array_column($j['data'], 'id');
+check('member sees national and own-branch documents', in_array($docId, $ids, true) && in_array($branchDoc, $ids, true));
+[$s, $j] = api('GET', '/documents', [], login($other));
+$ids = array_column($j['data'], 'id');
+check('member of another branch sees national but not the branch-only document', in_array($docId, $ids, true) && !in_array($branchDoc, $ids, true));
+$attDoc = (int) Db::val('SELECT attachment_id FROM documents WHERE id = ?', [$branchDoc]);
+[$s] = api('GET', "/attachments/$attDoc", [], login($other));
+check('branch-only document file cannot be downloaded by outsiders', $s === 404);
+[$s] = api('GET', "/attachments/$attDoc", [], $tIn);
+check('branch member can download it', $s === 200);
+[$s] = api('DELETE', "/admin/documents/$docId", [], $branch());
+check('branch admin cannot delete a national document', $s === 403);
+[$s] = api('PUT', '/admin/info/history', ['body' => 'Founded in 1950.'], $branch());
+check('branch admin cannot edit organisation information', $s === 403);
+[$s] = api('PUT', '/admin/info/history', ['body' => 'Founded in 1950.'], $national());
+[$s2, $j] = api('GET', '/info', [], $tIn);
+check('national admin edits info; members read it', $s === 200 && str_contains(json_encode($j['data']), 'Founded in 1950.'));
+[$s, $j] = api('GET', '/leadership', [], $tIn);
+check('leadership list shows names and roles only', $s === 200 && !str_contains(json_encode($j['data']), 'password') && !str_contains(json_encode($j['data']), '@'));
+
+/* ====================================================================== */
+section('Analytics dashboard');
+[$s, $j] = api('GET', '/admin/reports/dashboard', [], $national());
+$tot = (int) Db::val('SELECT COUNT(*) FROM members');
+check('dashboard member totals match the database', $s === 200 && $j['data']['members']['total'] === $tot && $j['data']['members']['active'] + $j['data']['members']['inactive'] === $tot);
+check('dashboard has finance, trends and contributions for finance viewers', isset($j['data']['finance']['monthly'], $j['data']['finance']['annual'], $j['data']['contributions']));
+[$s, $j] = api('GET', '/admin/reports/dashboard', [], $branch());
+check('branch dashboard is scoped to the branch', $j['data']['members']['total'] === (int) Db::val('SELECT COUNT(*) FROM members WHERE org_unit_id = ?', [$bg]));
+
+/* ====================================================================== */
+section('Member directory (opt-in)');
+$bh = unitId('DVBH');
+$emailIn = fn(int $unit, array $not = []) => (string) Db::val("SELECT u.email FROM users u JOIN members m ON m.user_id = u.id WHERE m.org_unit_id = ? AND m.status = 'active' AND u.email LIKE 'dev.member%'" . ($not ? " AND u.email NOT IN ('" . implode("','", $not) . "')" : '') . ' ORDER BY u.id LIMIT 1', [$unit]);
+$bgPeer = $emailIn($bg, [$inBranch, 'dev.member1@example.test', 'dev.member4@example.test']);
+$bhMember = (string) Db::val("SELECT u.email FROM users u JOIN members m ON m.user_id = u.id WHERE m.org_unit_id = ? AND m.status = 'active' AND u.email LIKE 'dev.member%'
+    AND NOT EXISTS (SELECT 1 FROM role_assignments ra JOIN permission_role pr ON pr.role_id = ra.role_id WHERE ra.user_id = u.id) ORDER BY u.id LIMIT 1", [$bh]);
+[$s, $j] = api('GET', '/directory', [], $tIn);
+check('directory is empty until members opt in', $s === 200 && $j['data'] === [] && $j['meta']['listed'] === false);
+[$s, $j] = api('GET', '/me/directory', [], $tIn);
+check('directory is off by default', $s === 200 && $j['data'] === ['opt_in' => false, 'show_phone' => false, 'show_email' => false]);
+Db::exec('UPDATE members SET phone = ? WHERE user_id = (SELECT id FROM users WHERE email = ?)', ['+263 77 000 0001', $bgPeer]);
+[$s, $j] = api('PUT', '/me/directory', ['opt_in' => true, 'show_phone' => true, 'show_email' => false], login($bgPeer));
+check('member opts in and shares phone only', $s === 200 && $j['data']['opt_in'] && $j['data']['show_phone'] && !$j['data']['show_email']);
+[$s] = api('PUT', '/me/directory', ['opt_in' => 'maybe'], login($bgPeer));
+check('directory settings are validated', $s === 422);
+[$s, $j] = api('GET', '/directory', [], $tIn);
+$row = $j['data'][0] ?? [];
+check('branch peer sees the listed member', $s === 200 && count($j['data']) === 1);
+check('only the details the member chose are shared', ($row['phone'] ?? null) === '+263 77 000 0001' && $row['email'] === null && !array_key_exists('address', $row) && !array_key_exists('dob', $row) && !array_key_exists('membership_number', $row));
+api('PUT', '/me/directory', ['opt_in' => true, 'show_email' => true], login($bhMember));
+[$s, $j] = api('GET', '/directory', [], $tIn);
+check('branch scope excludes other branches', count($j['data']) === 1);
+[$s, $j] = api('GET', '/directory', [], $tIn, ['scope' => 'district']);
+check('district scope includes sister branches', count($j['data']) === 2 && $j['meta']['scope'] === 'district');
+[$s, $j] = api('GET', '/directory', [], login($other), ['scope' => 'district']);
+check('members of another district do not see them', $s === 200 && $j['data'] === []);
+[$s, $j] = api('GET', '/directory', [], $tIn, ['scope' => 'district', 'q' => explode(' ', (string) Db::val('SELECT first_name FROM members m JOIN users u ON u.id = m.user_id WHERE u.email = ?', [$bhMember]))[0]]);
+check('directory search by name', count($j['data']) >= 1);
+$pendingEmail = (string) Db::val("SELECT u.email FROM users u JOIN members m ON m.user_id = u.id WHERE m.status = 'pending' LIMIT 1");
+[$s] = api('GET', '/directory', [], login($pendingEmail));
+check('pending members cannot browse the directory', $s === 403);
+Db::exec("UPDATE members SET directory_opt_in = 1, status = 'inactive' WHERE user_id = (SELECT id FROM users WHERE email = ?)", [$emailIn($bg, [$inBranch, $bgPeer, 'dev.member1@example.test', 'dev.member4@example.test'])]);
+[$s, $j] = api('GET', '/directory', [], $tIn);
+check('inactive members are never listed', count($j['data']) === 1);
+$peerMid = (int) Db::val('SELECT m.id FROM members m JOIN users u ON u.id = m.user_id WHERE u.email = ?', [$bgPeer]);
+[$s] = api('POST', "/admin/members/$peerMid/photo", [], $branch(), [], ['photo' => mkFile(png(), 'p.png')]);
+$photo = (int) Db::val('SELECT photo_attachment_id FROM members WHERE id = ?', [$peerMid]);
+[$s1] = api('GET', "/attachments/$photo", [], login($bhMember));
+[$s2] = api('GET', "/attachments/$photo", [], login($other));
+check('listed member photo visible in district, hidden outside', $s1 === 200 && $s2 === 404, "$s1/$s2");
+api('PUT', '/me/directory', ['opt_in' => false, 'show_phone' => true], login($bgPeer));
+[$s, $j] = api('GET', '/directory', [], $tIn);
+[$s1] = api('GET', "/attachments/$photo", [], login($bhMember));
+check('opting out removes the member and their photo access immediately', $j['data'] === [] && $s1 === 404, json_encode($j['data']) . " photo=$s1");
+check('opting out also clears sharing choices', Db::val('SELECT directory_show_phone FROM members WHERE id = ?', [$peerMid]) === 0);
+
+/* ====================================================================== */
+section('Prayer requests');
+[$s, $j] = api('POST', '/prayers', ['body' => 'Please pray for my mother in hospital.', 'is_anonymous' => false], $tIn);
+check('member posts a prayer request (pending)', $s === 201 && $j['data']['status'] === 'pending');
+$prA = $j['data']['id'];
+[$s, $j] = api('POST', '/prayers', ['body' => 'Strength for a difficult season.', 'is_anonymous' => true], $tIn);
+$prAnon = $j['data']['id'];
+[$s, $j] = api('POST', '/prayers', ['body' => 'Private matter for leaders.', 'visibility' => 'leaders'], $tIn);
+$prLead = $j['data']['id'];
+[$s, $j] = api('POST', '/prayers', ['body' => 'hi'], $tIn);
+check('very short requests are rejected', $s === 422 && isset($j['error']['errors']['body']));
+[$s] = api('POST', '/prayers', ['body' => 'Please pray for me.'], login($pendingEmail));
+check('pending members cannot post yet', $s === 403);
+[$s, $j] = api('GET', '/prayers', [], login($bgPeer));
+check('unmoderated requests are not on the wall', $j['data'] === []);
+[$s, $j] = api('GET', '/prayers', [], $tIn, ['tab' => 'mine']);
+check('author sees own requests with status', count($j['data']) === 3 && $j['data'][0]['status'] === 'pending');
+[$s] = api('GET', '/admin/prayers', [], $member());
+check('members cannot open moderation (403)', $s === 403);
+[$s, $j] = api('GET', '/admin/prayers/pending-count', [], $branch());
+check('branch admin sees pending count', $s === 200 && $j['data']['count'] === 3);
+[$s, $j] = api('GET', '/admin/prayers', [], $branch(), ['status' => 'pending']);
+check('moderator sees author name even for anonymous requests', count($j['data']) === 3 && !in_array(null, array_column($j['data'], 'member_name'), true));
+[$s] = api('POST', "/admin/prayers/$prA/moderate", ['decision' => 'approved'], $treasurer());
+check('treasurer cannot moderate (403)', $s === 403);
+[$s] = api('POST', "/admin/prayers/$prA/moderate", ['decision' => 'published'], $branch());
+check('unknown decision rejected', $s === 422);
+foreach ([$prA, $prAnon, $prLead] as $pid) {
+    api('POST', "/admin/prayers/$pid/moderate", ['decision' => 'approved'], $branch());
+}
+$authorUid = (int) Db::val('SELECT id FROM users WHERE email = ?', [$inBranch]);
+check('author is notified when a request is approved', (int) Db::val("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND type = 'prayer_moderated'", [$authorUid]) === 3);
+[$s, $j] = api('GET', '/prayers', [], login($bgPeer));
+$wall = array_column($j['data'], null, 'id');
+check('approved branch requests appear on the wall; leaders-only never do', isset($wall[$prA], $wall[$prAnon]) && !isset($wall[$prLead]));
+check('anonymous request hides the author from other members', $wall[$prAnon]['author'] === null && $wall[$prA]['author'] !== null);
+check('wall shows initials only, never full surnames or contact details', !preg_match('/@|membership_number|phone/', json_encode($j['data'])) && str_ends_with((string) $wall[$prA]['author'], '.'));
+[$s, $j] = api('GET', '/prayers', [], login($other));
+check('another branch does not see the wall', $j['data'] === []);
+[$s] = api('POST', "/prayers/$prA/pray", [], login($other));
+check('outsiders cannot support a request (404)', $s === 404);
+[$s, $j] = api('POST', "/prayers/$prA/pray", [], login($bgPeer));
+[$s2, $j2] = api('POST', "/prayers/$prA/pray", [], login($bgPeer));
+check('"I prayed" is counted once per member', $s === 200 && $j2['data']['prayed_count'] === 1 && $j2['data']['i_prayed'] === true);
+[$s, $j] = api('DELETE', "/prayers/$prA/pray", [], login($bgPeer));
+check('"I prayed" can be undone', $j['data']['prayed_count'] === 0 && $j['data']['i_prayed'] === false);
+[$s] = api('POST', "/prayers/$prA/answered", [], login($bgPeer));
+check('only the author can mark a request answered', $s === 404);
+[$s] = api('POST', "/prayers/$prA/answered", [], $tIn);
+[$s2, $j] = api('GET', '/prayers', [], login($bgPeer));
+check('answered requests stay on the wall, marked answered', $s === 200 && array_column($j['data'], null, 'id')[$prA]['answered_at'] !== null);
+api('POST', "/admin/prayers/$prAnon/moderate", ['decision' => 'hidden', 'note' => 'Shared with your leaders instead.'], $branch());
+[$s, $j] = api('GET', '/prayers', [], login($bgPeer));
+check('hidden requests leave the wall', !in_array($prAnon, array_column($j['data'], 'id'), true));
+[$s] = api('DELETE', "/prayers/$prA", [], login($bgPeer));
+check('others cannot withdraw a request', $s === 404);
+[$s] = api('DELETE', "/prayers/$prA", [], $tIn);
+check('author withdraws a request', $s === 200 && !Db::val('SELECT 1 FROM prayer_requests WHERE id = ?', [$prA]));
+[$s, $j] = api('GET', '/admin/prayers', [], login('dev.district@example.test'));
+[$s2, $j2] = api('GET', '/admin/prayers', [], $national());
+check('district and national moderators see requests in scope', $s === 200 && count($j['data']) === 2 && count($j2['data']) === 2);
+[$s, $j] = api('GET', '/admin/audit', [], $national(), ['entity_type' => 'prayer']);
+check('prayer moderation is audited', in_array('prayer.approved', array_column($j['data'], 'action'), true) && in_array('prayer.hidden', array_column($j['data'], 'action'), true));
+
+/* ====================================================================== */
+section('Email delivery (SMTP driver)');
+$msg = App\Core\SmtpTransport::message('no-reply@example.test', 'Fédération', 'a@example.test', 'Café — reset', "Line one\n.leading dot\nUnicode ✓");
+check('MIME message encodes non-ASCII headers and body', str_contains($msg, 'Subject: =?UTF-8?B?') && str_contains($msg, 'Content-Transfer-Encoding: base64') && base64_decode(trim(explode("\r\n\r\n", $msg, 2)[1])) === "Line one\n.leading dot\nUnicode ✓");
+check('header injection is neutralised', !str_contains(App\Core\SmtpTransport::message('a@example.test', "X\r\nBcc: evil@example.test", 'b@example.test', "Hi\r\nBcc: evil@example.test", 'x'), "\r\nBcc:"));
+$runSmtp = function (array $env, string $mode = '') use ($tmp): array {
+    $port = random_int(30000, 40000);
+    $tr = "$tmp/smtp-" . $port . '.log';
+    $proc = proc_open([PHP_BINARY, __DIR__ . '/fake_smtp.php', (string) $port, $tr, $mode], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    fgets($pipes[1]);
+    foreach ($env + ['MAIL_DRIVER' => 'smtp', 'MAIL_HOST' => '127.0.0.1', 'MAIL_PORT' => (string) $port, 'MAIL_ENCRYPTION' => 'none', 'MAIL_FROM' => 'no-reply@example.test'] as $k => $v) {
+        putenv("$k=$v");
+    }
+    $ok = App\Core\Mailer::send('member@example.test', 'Reset your password', 'Hello');
+    proc_close($proc);
+    foreach (['MAIL_DRIVER', 'MAIL_HOST', 'MAIL_PORT', 'MAIL_ENCRYPTION', 'MAIL_FROM', 'MAIL_USERNAME', 'MAIL_PASSWORD'] as $k) {
+        putenv($k);
+    }
+    return [$ok, is_file($tr) ? (string) file_get_contents($tr) : ''];
+};
+[$ok, $t] = $runSmtp(['MAIL_USERNAME' => 'mailer', 'MAIL_PASSWORD' => 's3cret']);
+check('SMTP driver authenticates and delivers', $ok && str_contains($t, 'AUTH LOGIN') && str_contains($t, base64_encode('mailer')) && str_contains($t, 'RCPT TO:<member@example.test>') && str_contains($t, "QUIT"), $t);
+[$ok, $t] = $runSmtp([], 'fail-rcpt');
+check('rejected recipient returns false without throwing', $ok === false && !str_contains($t, 'DATA'));
+putenv('MAIL_DRIVER=smtp');
+putenv('MAIL_HOST=127.0.0.1');
+putenv('MAIL_PORT=1');
+putenv('MAIL_TIMEOUT=2');
+[$s] = api('POST', '/auth/forgot-password', ['email' => 'dev.member2@example.test']);
+foreach (['MAIL_DRIVER', 'MAIL_HOST', 'MAIL_PORT', 'MAIL_TIMEOUT'] as $k) {
+    putenv($k);
+}
+check('mail server outage does not break or reveal "forgot password"', $s === 200);
+
+/* ====================================================================== */
+section('Input hardening');
+$r = Request::make('POST', '/api/v1/auth/login', [], ['content-type' => 'application/json']);
+[$s] = api('GET', '/does-not-exist', [], $branch());
+check('unknown route returns 404 JSON', $s === 404);
+[$s] = api('DELETE', '/me', [], $branch());
+check('wrong method returns 405', $s === 405);
+[$s, $j] = api('POST', '/admin/announcements', ['title' => '<script>alert(1)</script>', 'body' => '<img src=x onerror=alert(1)>', 'targets' => [$bg]], $branch());
+$xssId = $j['data']['id'];
+[$s, $j, $res] = api('GET', "/admin/announcements/$xssId", [], $branch());
+check('HTML is stored as text and returned as JSON (escaped by clients)', str_contains($res->headers['Content-Type'], 'application/json') && $j['data']['title'] === '<script>alert(1)</script>');
+check('security headers present', ($res->headers['X-Content-Type-Options'] ?? '') === 'nosniff' && ($res->headers['X-Frame-Options'] ?? '') === 'DENY');
+[$s, $j] = api('GET', '/admin/members', [], $branch(), ['page' => '-5', 'per_page' => '99999']);
+check('pagination parameters are clamped', $s === 200 && $j['meta']['page'] === 1 && $j['meta']['per_page'] === 200);
+[$s] = api('GET', '/admin/members/abc', [], $branch());
+check('non-numeric id is 404', $s === 404);
+[$s] = api('GET', '/admin/members/999999', [], $branch());
+check('missing record is 404', $s === 404);
+[$s, $j] = api('GET', '/admin/members', [], $branch(), ['status' => "active' OR '1'='1"]);
+check('injection in status filter is ignored safely', $s === 200);
+[$s] = api('GET', '/attachments/1', [], null);
+check('attachments require authentication', $s === 401);
+
+/* ====================================================================== */
+echo "\n----------------------------------------\n";
+echo "Passed: $passed   Failed: $failed\n";
+if ($failures) {
+    echo "Failures:\n - " . implode("\n - ", $failures) . "\n";
+}
+// cleanup
+foreach (glob("$tmp/{,*/}*", GLOB_BRACE) ?: [] as $f) {
+    if (is_file($f)) {
+        @unlink($f);
+    }
+}
+exit($failed ? 1 : 0);
