@@ -16,6 +16,7 @@ Conventions:
 |---|---|
 | `schema.sql` | Base schema |
 | `schema_002_directory_prayer.sql` | Directory opt-in columns on `members`; `prayer_requests`, `prayer_support` |
+| `schema_004_public_access.sql` | `is_public` on `announcements`, `events`, `documents`; `event_guests` |
 | `schema_003_submissions.sql` | `content_submissions` (news, events and documents waiting for approval) |
 
 New migrations must be named so they sort **after** `schema.sql` (for example `schema_003_*.sql`). A file starting with a digit would run before the base schema on a fresh install.
@@ -510,3 +511,21 @@ News, events and documents proposed by any signed-in user. Nothing here is shown
 | reviewed_by, reviewed_at, review_note | | set when reviewed; a rejection must have a note |
 | published_id | INTEGER | id of the item created on approval |
 | created_at, updated_at | TEXT | |
+
+#### `event_guests`
+
+Sign-ups for public events made without an account. They share the event's capacity with `event_registrations`.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | INTEGER | PK |
+| event_id | INTEGER | → events, cascade delete |
+| member_id | INTEGER | → members; set when the email or phone matches exactly one member |
+| full_name | TEXT | required |
+| email, phone | TEXT | at least one required; email lower-cased, phone digits only |
+| status | TEXT | `registered` or `cancelled` |
+| cancel_token_hash | TEXT | SHA-256 of the cancellation code shown once to the person |
+| checked_in_at, checked_in_by | | attendance |
+| created_at | TEXT | |
+
+`announcements`, `events` and `documents` also have `is_public` (0/1, default 0): whether the item can be read without signing in.

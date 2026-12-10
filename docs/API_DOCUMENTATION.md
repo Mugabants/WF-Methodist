@@ -281,6 +281,25 @@ Any active member, or any leader, can propose news, an event or a document for t
 | GET | `/api/v1/submissions/mine` | signed in | Submission::mine |
 | DELETE | `/api/v1/submissions/{id}` | the submitter, while pending | Submission::withdraw |
 
+### Without signing in
+
+Only items with `is_public = true` are returned. `unit_id` (optional) limits results to what that branch would see: items addressed to the branch or to a unit above it.
+
+| Method | Path | Access | Handler |
+|---|---|---|---|
+| GET | `/api/v1/public/news` | public | Public::news (`unit_id`, paged) |
+| GET | `/api/v1/public/news/{id}` | public | Public::newsShow |
+| GET | `/api/v1/public/news/{id}/files/{file}` | public | Public::newsFile |
+| GET | `/api/v1/public/events` | public | Public::events: upcoming, with `places_left` |
+| GET | `/api/v1/public/events/{id}` | public | Public::eventShow |
+| POST | `/api/v1/public/events/{id}/register` | public; 10/hour per IP | Public::register. `full_name` and `email` and/or `phone`. Returns `cancel_token` once |
+| GET / DELETE | `/api/v1/public/registrations/{token}` | public; 30/hour per IP | Public::cancel. Shows or cancels a sign-up |
+| GET | `/api/v1/public/documents` | public | Public::documents (`unit_id`, `category_id`) |
+| GET | `/api/v1/public/documents/{id}/file` | public | Public::documentFile |
+| GET | `/api/v1/public/document-categories` | public | Content::categories |
+
+`is_public` is accepted on `POST/PATCH /admin/announcements` (a published announcement accepts a PATCH containing only `is_public`), `POST/PATCH /admin/events`, `POST /admin/documents`, the new `PATCH /admin/documents/{id}`, and `POST /admin/submissions/{id}/review`. Event registrations and reports include sign-ups made without an account (`source: "guest"`); check them in with `guest_id` instead of `registration_id`.
+
 ### Admin: approvals
 
 Grant the **Content approver** role (only `content.approve`) to let someone approve without giving them any other admin rights. Branch and higher administrators hold it already.

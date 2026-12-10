@@ -17,18 +17,20 @@
       try {
         const r = await api.get('/documents', st);
         if (!r.data.length) { mount(body, empty('No documents', 'Upload the constitution, policies, newsletters and other resources for members.', h('button', { class: 'btn', onclick: () => upload(load) }, 'Upload document'), 'file')); return; }
-        mount(body, h('div', { class: 'table-wrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Title', 'Category', 'Published for', 'Added', 'Size', ''].map((c) => h('th', {}, c)))),
-          h('tbody', {}, r.data.map((d) => h('tr', {}, h('td', {}, h('button', { class: 'rowlink btn ghost', style: 'padding:0', onclick: () => dl(d.attachment_id, d.original_name) }, d.title), d.description ? h('div', { class: 'small muted' }, d.description) : null), h('td', {}, d.category), h('td', {}, d.unit_name), h('td', { class: 'small' }, WF.date(d.created_at)), h('td', { class: 'small' }, WF.bytes(d.size)),
+        mount(body, h('div', { class: 'table-wrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Title', 'Category', 'Published for', 'Without sign-in', 'Added', 'Size', ''].map((c) => h('th', {}, c)))),
+          h('tbody', {}, r.data.map((d) => h('tr', {}, h('td', {}, h('button', { class: 'rowlink btn ghost', style: 'padding:0', onclick: () => dl(d.attachment_id, d.original_name) }, d.title), d.description ? h('div', { class: 'small muted' }, d.description) : null), h('td', {}, d.category), h('td', {}, d.unit_name),
+            h('td', {}, h('label', { class: 'check', style: 'min-height:0' }, h('input', { type: 'checkbox', checked: !!d.is_public, 'aria-label': 'Show ' + d.title + ' without sign-in', onchange: async (x) => { try { await api.patch('/admin/documents/' + d.id, { is_public: x.target.checked }); toast(x.target.checked ? 'Now visible without sign-in.' : 'Now for members only.'); x.target.nextSibling.textContent = x.target.checked ? 'Yes' : 'No'; } catch (er) { toast(er.message, 'error'); x.target.checked = !x.target.checked; } } }), h('span', { class: 'small' }, d.is_public ? 'Yes' : 'No'))),
+            h('td', { class: 'small' }, WF.date(d.created_at)), h('td', { class: 'small' }, WF.bytes(d.size)),
             h('td', {}, h('button', { class: 'btn ghost sm', 'aria-label': 'Delete ' + d.title, onclick: () => confirmDialog({ title: 'Delete this document?', message: '"' + d.title + '" will be removed for everyone.', confirmLabel: 'Delete', danger: true, onConfirm: async () => { await api.del('/admin/documents/' + d.id); toast('Deleted.'); load(); } }) }, 'Delete'))))))), pager(r.meta, (p) => { st.page = p; load(); }));
       } catch (e) { mount(body, errorBox(e, load)); }
     }
     function upload(done) {
       const f = { title: input({ maxlength: 160 }), description: input({ maxlength: 500 }), category_id: select(cats.map((c) => [c.id, c.name]), ''), org_unit_id: A.unitSelect('documents.manage', ''), file: h('input', { type: 'file', class: 'input', accept: '.pdf,.png,.jpg,.jpeg,.docx,.xlsx' }) };
       const fm = h('form', { class: 'form-grid', onsubmit: (e) => e.preventDefault() }, named('title', field('Title', f.title)), named('category_id', field('Category', f.category_id)), named('description', field('Short description (optional)', f.description, { class: 'wide' })),
-        named('org_unit_id', field('Visible to', f.org_unit_id, { hint: 'Everyone in this unit and below can read it.' })), named('file', field('File', f.file, { hint: 'PDF, image, Word or Excel, up to 15 MB.' })));
+        named('org_unit_id', field('Visible to', f.org_unit_id, { hint: 'Everyone in this unit and below can read it.' })), named('file', field('File', f.file, { hint: 'PDF, image, Word or Excel, up to 15 MB.' })), (f.pub = A.publicCheck(false)).el);
       modal({ title: 'Upload document', wide: true, body: fm, actions: (close) => [h('button', { class: 'btn ghost', onclick: close }, 'Cancel'), h('button', { class: 'btn', onclick: async (e) => { await busy(e.currentTarget, async () => {
         if (!f.file.files[0]) { fm.querySelector('[data-name=file]').setError('Choose a file.'); return; }
-        const fd = new FormData(); fd.append('title', f.title.value); fd.append('description', f.description.value); fd.append('category_id', f.category_id.value); fd.append('org_unit_id', f.org_unit_id.value); fd.append('file', f.file.files[0]);
+        const fd = new FormData(); fd.append('title', f.title.value); fd.append('description', f.description.value); fd.append('category_id', f.category_id.value); fd.append('org_unit_id', f.org_unit_id.value); fd.append('is_public', f.pub.cb.checked ? '1' : '0'); fd.append('file', f.file.files[0]);
         try { await api.upload('/admin/documents', fd); toast('Document uploaded.'); close(); done(); } catch (x) { A.formErrors(fm, x); } }); } }, 'Upload')] });
     }
     const apply = debounce(() => { st.category_id = cat.value; st.q = q.value; st.page = 1; load(); });

@@ -19,6 +19,9 @@
   const named = (name, f) => { f.dataset.name = name; return f; };
 
   /* ---------------- announcements ---------------- */
+  /** "Show without sign-in" checkbox: makes the item visible to anyone with the member-app link. */
+  const publicCheck = (on, label) => { const cb = h('input', { type: 'checkbox', checked: !!on }); return { cb, el: h('div', { class: 'wide' }, h('label', { class: 'check' }, cb, h('span', {}, label || 'Show without sign-in')), h('div', { class: 'hint small muted' }, 'Anyone with the member app link can see it, without an account. Leave unticked for members only.')) }; };
+  A.publicCheck = publicCheck;
   const CATS = ['general', 'spiritual', 'events', 'finance', 'training', 'news'];
 
   A.route('/announcements', { title: 'Announcements', perm: 'announcements.manage', async render(box) {
@@ -32,7 +35,7 @@
         if (!r.data.length) { mount(body, empty('No announcements', st.status ? 'Nothing has this status.' : 'Write your first announcement for your members.', st.status ? null : h('button', { class: 'btn', onclick: () => form(null, load) }, 'New announcement'), 'megaphone')); return; }
         mount(body, h('div', { class: 'table-wrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Title', 'Category', 'Status', 'When', 'Delivered', 'Read'].map((c) => h('th', {}, c)))),
           h('tbody', {}, r.data.map((a) => h('tr', {}, h('td', {}, h('a', { class: 'rowlink', href: '#/announcements', onclick: (e) => { e.preventDefault(); detail(a.id, load); } }, a.title), a.priority === 'urgent' ? h('span', { class: 'badge bad', style: 'margin-left:8px' }, 'Urgent') : null),
-            h('td', {}, WF.cap(a.category)), h('td', {}, badge(a.status)), h('td', { class: 'small' }, WF.dateTime(a.published_at || a.publish_at || a.created_at)),
+            h('td', {}, WF.cap(a.category)), h('td', {}, badge(a.status), a.is_public ? h('span', { class: 'badge info', style: 'margin-left:6px' }, 'Public') : null), h('td', { class: 'small' }, WF.dateTime(a.published_at || a.publish_at || a.created_at)),
             h('td', { class: 'num' }, a.delivered), h('td', { class: 'num' }, a.delivered ? Math.round(a.read_count * 100 / a.delivered) + '%' : '-')))))), pager(r.meta, (p) => { st.page = p; load(); }));
       } catch (e) { mount(body, errorBox(e, load)); }
     }
@@ -49,6 +52,7 @@
       when: input({ type: 'datetime-local', value: a && a.publish_at ? WF.toInputDT(a.publish_at) : '' }),
     };
     f.body.value = a ? a.body : '';
+    const pub = publicCheck(a && a.is_public);
     const aud = audiencePicker('announcements.manage', a ? a.targets.map((t) => t.id) : []);
     const files = h('input', { type: 'file', class: 'input', multiple: true, accept: '.pdf,.png,.jpg,.jpeg,.docx,.xlsx' });
     const fm = h('form', { class: 'form-grid', novalidate: true, onsubmit: (e) => e.preventDefault() },
@@ -56,8 +60,9 @@
       named('category', field('Category', f.category)), named('priority', field('Priority', f.priority, { hint: 'Urgent messages are marked clearly in the member app.' })),
       named('targets', field('Who should receive it?', aud.el, { class: 'wide', hint: 'Choosing a district includes every branch under it.' })),
       named('publish_at', field('Schedule for later (optional)', f.when, { hint: 'Leave empty to publish now or save as a draft.' })),
+      pub.el,
       a ? null : named('file', field('Attachments (optional)', files, { hint: 'PDF, images, Word or Excel, up to 8 MB each.' })));
-    const payload = (action) => ({ title: f.title.value, body: f.body.value, category: f.category.value, priority: f.priority.value, targets: aud.value(), action, publish_at: f.when.value ? WF.fromInputDT(f.when.value) : null });
+    const payload = (action) => ({ title: f.title.value, body: f.body.value, category: f.category.value, priority: f.priority.value, targets: aud.value(), action, publish_at: f.when.value ? WF.fromInputDT(f.when.value) : null, is_public: pub.cb.checked });
     async function save(action, btn, close) {
       await busy(btn, async () => {
         try {
@@ -92,6 +97,7 @@
         h('div', { class: 'row' }, badge(a.status), a.priority === 'urgent' ? h('span', { class: 'badge bad' }, 'Urgent') : null, h('span', { class: 'badge' }, WF.cap(a.category))),
         h('h3', { class: 'serif', style: 'margin:0' }, a.title), h('p', { style: 'white-space:pre-wrap' }, a.body),
         h('p', { class: 'small muted' }, 'Audience: ', a.targets.map((t) => t.name).join(', ')),
+        a.status !== 'archived' ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!a.is_public, onchange: async (x) => { try { await api.patch('/admin/announcements/' + id, { is_public: x.target.checked }); toast(x.target.checked ? 'Now visible without sign-in.' : 'Now for members only.'); done(); } catch (er) { toast(er.message, 'error'); x.target.checked = !x.target.checked; } } }), h('span', {}, 'Show without sign-in')) : null,
         a.attachments.length ? h('div', {}, h('b', {}, 'Attachments'), h('ul', {}, a.attachments.map((x) => h('li', {}, h('button', { class: 'btn ghost sm', onclick: () => api.download('/attachments/' + x.id, null, x.original_name).catch((e) => toast(e.message, 'error')) }, icon('download', 16), x.original_name, ' (', WF.bytes(x.size), ')'))))) : null,
         a.status === 'published' ? h('div', { class: 'ledger' }, h('div', {}, h('div', { class: 'fig' }, a.delivered), h('div', { class: 'cap' }, 'Delivered')), h('div', {}, h('div', { class: 'fig' }, a.read_count), h('div', { class: 'cap' }, 'Read')), h('div', {}, h('div', { class: 'fig' }, a.delivered ? Math.round(a.read_count * 100 / a.delivered) + '%' : '-'), h('div', { class: 'cap' }, 'Read rate'))) : null,
         h('div', { class: 'row' }, acts)));
@@ -124,16 +130,17 @@
       starts_at: input({ type: 'datetime-local', value: e ? WF.toInputDT(e.starts_at) : '' }), ends_at: input({ type: 'datetime-local', value: e ? WF.toInputDT(e.ends_at) : '' }),
       capacity: input({ type: 'number', min: 1, value: e && e.capacity ? e.capacity : '' }), status: select([['published', 'Published (visible to members)'], ['draft', 'Draft'], ['cancelled', 'Cancelled']], e ? e.status : 'published') };
     f.description.value = e && e.description ? e.description : '';
+    const pub = publicCheck(e && e.is_public, 'Show without sign-in, and let people without an account sign up');
     const aud = audiencePicker('events.manage', e ? e.targets.map((t) => t.id) : []);
     const fm = h('form', { class: 'form-grid', novalidate: true, onsubmit: (ev) => ev.preventDefault() },
       named('title', field('Event name', f.title)), named('description', field('Description', f.description, { class: 'wide' })), named('location', field('Location', f.location)),
       named('starts_at', field('Starts', f.starts_at)), named('ends_at', field('Ends', f.ends_at)), named('capacity', field('Capacity (optional)', f.capacity, { hint: 'Leave empty for no limit.' })),
-      named('status', field('Status', f.status)), named('targets', field('Who is invited?', aud.el, { class: 'wide' })));
+      named('status', field('Status', f.status)), named('targets', field('Who is invited?', aud.el, { class: 'wide' })), pub.el);
     modal({ title: e ? 'Edit event' : 'Create event', wide: true, body: fm,
       actions: (close) => [h('button', { class: 'btn ghost', onclick: close }, 'Cancel'), h('button', { class: 'btn', onclick: async (ev) => {
         await busy(ev.currentTarget, async () => {
           const data = { title: f.title.value, description: f.description.value || null, location: f.location.value || null, starts_at: WF.fromInputDT(f.starts_at.value), ends_at: WF.fromInputDT(f.ends_at.value),
-            capacity: f.capacity.value ? Number(f.capacity.value) : null, status: f.status.value, targets: aud.value() };
+            capacity: f.capacity.value ? Number(f.capacity.value) : null, status: f.status.value, targets: aud.value(), is_public: pub.cb.checked };
           try { if (e) await api.patch('/admin/events/' + e.id, data); else await api.post('/admin/events', data); toast('Event saved.'); close(); done(); } catch (x) { formErr(fm, x); }
         });
       } }, 'Save event')] });
@@ -147,14 +154,15 @@
         const [e, regs] = await Promise.all([api.get('/admin/events/' + id), api.get('/admin/events/' + id + '/registrations', { per_page: 200 })]);
         const ev = e.data, canCheck = A.can('events.checkin');
         mount(bodyEl, h('div', { class: 'stack' },
-          h('div', { class: 'row' }, badge(ev.status), h('span', { class: 'muted' }, WF.dateTime(ev.starts_at) + ' to ' + WF.dateTime(ev.ends_at)), ev.location ? h('span', { class: 'muted' }, '· ' + ev.location) : null),
+          h('div', { class: 'row' }, badge(ev.status), ev.is_public ? h('span', { class: 'badge info' }, 'Public') : null, h('span', { class: 'muted' }, WF.dateTime(ev.starts_at) + ' to ' + WF.dateTime(ev.ends_at)), ev.location ? h('span', { class: 'muted' }, '· ' + ev.location) : null),
           ev.description ? h('p', { style: 'white-space:pre-wrap' }, ev.description) : null,
           h('div', { class: 'ledger' }, h('div', {}, h('div', { class: 'fig' }, ev.registered), h('div', { class: 'cap' }, 'Registered')), h('div', {}, h('div', { class: 'fig' }, ev.attended), h('div', { class: 'cap' }, 'Attended')), h('div', {}, h('div', { class: 'fig' }, ev.registered ? Math.round(ev.attended * 100 / ev.registered) + '%' : '-'), h('div', { class: 'cap' }, 'Attendance rate'))),
           h('div', { class: 'row' }, h('button', { class: 'btn secondary', onclick: () => { m.close(); eventForm(ev, done); } }, 'Edit event')),
           h('h4', { style: 'margin:8px 0 0' }, 'Registrations'),
-          regs.data.length ? h('div', { class: 'table-wrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Member', 'Number', 'Branch', 'Status', canCheck ? 'Present' : ''].map((c) => h('th', {}, c)))),
-            h('tbody', {}, regs.data.map((r) => h('tr', {}, h('td', {}, r.first_name + ' ' + r.last_name), h('td', { class: 'num' }, r.membership_number), h('td', {}, r.unit_name), h('td', {}, badge(r.status)),
-              h('td', {}, canCheck && r.status === 'registered' ? h('input', { type: 'checkbox', checked: !!r.checked_in_at, 'aria-label': 'Present: ' + r.first_name + ' ' + r.last_name, onchange: async (x) => { try { await api.post('/admin/events/' + id + '/checkin', { registration_id: r.registration_id, present: x.target.checked }); render(); done(); } catch (er) { toast(er.message, 'error'); x.target.checked = !x.target.checked; } } }) : (r.checked_in_at ? 'Yes' : ''))))))) : empty('No registrations yet', 'Members will appear here when they register in the app.', null, 'users')));
+          regs.data.length ? h('div', { class: 'table-wrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Name', 'Member no. / contact', 'Branch', 'Status', canCheck ? 'Present' : ''].map((c) => h('th', {}, c)))),
+            h('tbody', {}, regs.data.map((r) => h('tr', {}, h('td', {}, r.first_name + ' ' + r.last_name, r.source === 'guest' ? h('span', { class: 'badge', style: 'margin-left:6px', title: 'Signed up without an account' }, 'No account') : null),
+              h('td', { class: 'small' }, r.membership_number || '', r.source === 'guest' ? h('div', { class: 'muted' }, [r.email, r.phone].filter(Boolean).join(' · ')) : null), h('td', {}, r.unit_name || '-'), h('td', {}, badge(r.status)),
+              h('td', {}, canCheck && r.status === 'registered' ? h('input', { type: 'checkbox', checked: !!r.checked_in_at, 'aria-label': 'Present: ' + r.first_name + ' ' + r.last_name, onchange: async (x) => { try { await api.post('/admin/events/' + id + '/checkin', Object.assign(r.guest_id ? { guest_id: r.guest_id } : { registration_id: r.registration_id }, { present: x.target.checked })); render(); done(); } catch (er) { toast(er.message, 'error'); x.target.checked = !x.target.checked; } } }) : (r.checked_in_at ? 'Yes' : ''))))))) : empty('No registrations yet', ev.is_public ? 'People will appear here when they sign up in the app, with or without an account.' : 'Members will appear here when they register in the app.', null, 'users')));
       } catch (er) { mount(bodyEl, errorBox(er)); }
     }
     render();
@@ -202,9 +210,9 @@
     const body = h('div');
     const KIND = { news: 'News', event: 'Event', document: 'Document' };
     async function refreshCount() { try { A.approvalsPending = (await api.get('/admin/submissions/pending-count')).data.count; const c = document.querySelector('a.nav[href="#/approvals"] .count'); if (c) { if (A.approvalsPending) c.textContent = A.approvalsPending; else c.remove(); } } catch (e) { /* ignore */ } }
-    async function decide(x, decision, btn) {
+    async function decide(x, decision, btn, isPublic) {
       if (decision === 'approved') {
-        return busy(btn, async () => { try { await api.post('/admin/submissions/' + x.id + '/review', { decision }); toast('Published to ' + x.unit_name + '.'); load(); refreshCount(); } catch (e) { toast(e.message, 'error'); } });
+        return busy(btn, async () => { try { await api.post('/admin/submissions/' + x.id + '/review', { decision, is_public: !!isPublic }); toast('Published to ' + x.unit_name + (isPublic ? ', also without sign-in.' : '.')); load(); refreshCount(); } catch (e) { toast(e.message, 'error'); } });
       }
       const note = textarea({ rows: 3, maxlength: 500, placeholder: 'For example: please add the start time.' }), nf = named('note', field('Reason (sent to ' + x.submitted_by_name + ')', note)), fm = h('form', { onsubmit: (e) => e.preventDefault() }, nf);
       modal({ title: 'Reject "' + x.title + '"?', body: [h('p', { class: 'muted' }, 'It will not be published. The person can fix it and send it again.'), fm],
@@ -226,7 +234,7 @@
           details(x),
           x.body ? h('p', { style: 'white-space:pre-wrap;max-width:none;margin:8px 0' }, x.body) : null,
           x.status === 'pending'
-            ? h('div', { class: 'row', style: 'gap:8px;margin-top:8px' }, h('button', { class: 'btn sm', onclick: (e) => decide(x, 'approved', e.currentTarget) }, icon('check', 16), 'Approve and publish'), h('button', { class: 'btn secondary sm', onclick: (e) => decide(x, 'rejected', e.currentTarget) }, 'Reject'))
+            ? h('div', { class: 'row', style: 'gap:8px;margin-top:8px' }, ((pc) => [h('button', { class: 'btn sm', onclick: (e) => decide(x, 'approved', e.currentTarget, pc.checked) }, icon('check', 16), 'Approve and publish'), h('label', { class: 'check small', style: 'min-height:0;order:3' }, pc, h('span', {}, 'Also show without sign-in'))])(h('input', { type: 'checkbox' })), h('button', { class: 'btn secondary sm', onclick: (e) => decide(x, 'rejected', e.currentTarget) }, 'Reject'))
             : h('div', { class: 'small muted', style: 'margin-top:6px' }, (x.status === 'approved' ? 'Approved' : 'Rejected') + ' by ' + (x.reviewed_by_name || 'a leader') + ' ' + WF.ago(x.reviewed_at) + (x.review_note ? ': ' + x.review_note : ''))))),
           h('div', { class: 'panel' }, pager(r.meta, (p) => { st.page = p; load(); })));
       } catch (e) { mount(body, errorBox(e, load)); }

@@ -4,7 +4,7 @@
   const { h, mount, icon, badge, toast, modal, confirmDialog, busy, field, input, select, empty, skeleton, errorBox, pager } = WF;
   const root = document.getElementById('root');
   const S = { me: null, unread: 0 };
-  const api = WF.createApi(localStorage, 'wf_member', () => { S.me = null; if (!/^#\/(login|register|forgot|reset|verify)/.test(location.hash)) location.hash = '#/login'; });
+  const api = WF.createApi(localStorage, 'wf_member', () => { S.me = null; if (!/^#\/(login|register|forgot|reset|verify|guest)/.test(location.hash)) location.hash = '#/login'; });
   const named = (n, f) => { f.dataset.name = n; return f; };
   const showErr = (form, e) => { if (e.status === 422) WF.showErrors(form, e.errors); else toast(e.message, 'error'); };
   const CATS = ['general', 'spiritual', 'events', 'finance', 'training', 'news'];
@@ -40,6 +40,7 @@
     if (/^\/(login|register|forgot|reset)/.test(path)) { if (S.me) { location.hash = '#/home'; return; } return authView(path.slice(1)); }
     const pub = path.match(/^\/verify\/([a-f0-9]{32})$/);
     if (pub) return verifyView(pub[1]);
+    if (/^\/guest(\/|$)/.test(path)) return guestView(path);
     if (!S.me) { if (!api.store.get()) { location.hash = '#/login'; return; } try { S.me = (await api.get('/me')).data; } catch (e) { api.store.set(null); location.hash = '#/login'; return; } }
     if (S.me.must_change_password) return mustChange();
     refreshUnread();
@@ -60,7 +61,9 @@
       const email = input({ type: 'email', autocomplete: 'username', required: true }), pw = WF.password({ autocomplete: 'current-password', required: true });
       body = h('form', { novalidate: true, onsubmit: async (e) => { e.preventDefault(); err.replaceChildren(); await busy(e.currentTarget.querySelector('button[type=submit]'), async () => { try { const r = await api.post('/auth/login', { email: email.value, password: pw.value, client: 'mobile', device_name: navigator.platform || 'browser' }); api.store.set(r.data.token); S.me = r.data.user; location.hash = '#/home'; } catch (x) { err.replaceChildren(h('div', { class: 'alert error' }, x.message)); } }); } },
         err, field('Email', email), field('Password', pw), h('button', { class: 'btn block', type: 'submit' }, 'Sign in'),
-        h('div', { class: 'auth-foot' }, h('p', {}, h('a', { href: '#/forgot' }, 'Forgot your password?')), h('p', {}, 'No account yet? ', h('a', { href: '#/register' }, 'Create one'))));
+        h('div', { class: 'auth-foot' }, h('p', {}, h('a', { href: '#/forgot' }, 'Forgot your password?')), h('p', {}, 'No account yet? ', h('a', { href: '#/register' }, 'Create one'))),
+        h('a', { class: 'btn secondary block', href: '#/guest/news', style: 'margin-top:16px' }, 'Continue without signing in'),
+        h('p', { class: 'small muted', style: 'text-align:center;margin:8px auto 0' }, 'See public news, events and documents, and sign up for events.'));
     } else if (kind === 'register') {
       let units = []; try { units = (await api.get('/public/units')).data; } catch (e) { /* shown below */ }
       const f = { first_name: input({ autocomplete: 'given-name' }), last_name: input({ autocomplete: 'family-name' }), email: input({ type: 'email', autocomplete: 'email' }), phone: input({ type: 'tel', autocomplete: 'tel' }), password: WF.password({ autocomplete: 'new-password' }), unit: select([['', 'Choose your branch'], ...units.map((u) => [u.id, u.name + (u.parent_name ? ' (' + u.parent_name + ')' : '')])], '') };
@@ -107,6 +110,132 @@
   const evDate = (s) => { const d = WF.parseDate(s); return h('div', { class: 'datebox', 'aria-hidden': 'true' }, h('b', {}, d.getDate()), h('span', {}, d.toLocaleDateString(undefined, { month: 'short' }))); };
   const annItem = (a) => h('a', { class: 'item', href: '#/news/' + a.id }, h('span', { class: 'unread' + (a.read_at ? ' read' : ''), title: a.read_at ? '' : 'Unread' }), h('div', {}, h('h4', {}, a.priority === 'urgent' ? h('span', { class: 'badge bad', style: 'margin-right:6px' }, 'Urgent') : null, a.title), h('p', {}, a.body), h('div', { class: 'small muted', style: 'margin-top:4px' }, WF.cap(a.category) + ' · ' + WF.ago(a.published_at))));
   const evItem = (e) => h('a', { class: 'item', href: '#/events' }, evDate(e.starts_at), h('div', {}, h('h4', {}, e.title), h('p', {}, WF.dateTime(e.starts_at) + (e.location ? ' · ' + e.location : '')), e.my_status === 'registered' ? h('span', { class: 'badge ok', style: 'margin-top:4px' }, 'You are registered') : null));
+
+  /* ---------------- without signing in: public news, events and documents ---------------- */
+  const G = {
+    unit: () => localStorage.getItem('wf_guest_unit') || '',
+    setUnit: (v) => (v ? localStorage.setItem('wf_guest_unit', v) : localStorage.removeItem('wf_guest_unit')),
+    signups: () => { try { return JSON.parse(localStorage.getItem('wf_guest_signups') || '[]'); } catch (e) { return []; } },
+    saveSignups: (l) => localStorage.setItem('wf_guest_signups', JSON.stringify(l.slice(-30))),
+    units: null,
+  };
+  const guestRoutes = [];
+  const guestRoute = (p, def) => guestRoutes.push({ re: new RegExp('^' + p.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), ...def });
+  function guestFrame(title, content, opts = {}) {
+    const cur = location.hash.split('?')[0];
+    const tab = (href, label, ic) => h('a', { href, 'aria-current': cur === href || cur.startsWith(href + '/') ? 'page' : null }, icon(ic, 22), label);
+    document.title = title + ' · WFMUCW';
+    mount(root,
+      h('header', { class: 'm-top' }, opts.back ? h('button', { class: 'back', 'aria-label': 'Back', onclick: () => (history.length > 1 ? history.back() : (location.hash = opts.back)) }, icon('back', 22)) : null, h('h1', {}, title),
+        h('a', { class: 'btn secondary sm', href: '#/login' }, 'Sign in')),
+      h('main', { class: 'm-main', id: 'main', tabindex: '-1' }, content),
+      h('nav', { class: 'm-nav three', 'aria-label': 'Main' }, tab('#/guest/news', 'News', 'megaphone'), tab('#/guest/events', 'Events', 'calendar'), tab('#/guest/documents', 'Documents', 'file')));
+    window.scrollTo(0, 0);
+    return document.getElementById('main');
+  }
+  async function guestView(path) {
+    if (path === '/guest' || path === '/guest/') { location.replace('#/guest/news'); return; }
+    let m = null, params = {};
+    for (const r of guestRoutes) { const x = r.re.exec(path); if (x) { m = r; params = x.groups || {}; break; } }
+    if (!m) { location.hash = '#/guest/news'; return; }
+    const box = guestFrame(m.title, skeleton(4), { back: m.back });
+    try { await m.render(box, params); } catch (e) { mount(box, errorBox(e, render)); }
+  }
+  /** Branch picker shared by the three lists. Everyone sees items addressed to the whole organisation. */
+  async function branchPicker(onChange) {
+    if (!G.units) { try { G.units = (await api.get('/public/units')).data; } catch (e) { G.units = []; } }
+    const sel = select([['', 'All branches'], ...G.units.map((u) => [u.id, u.name + (u.parent_name ? ' (' + u.parent_name + ')' : '')])], G.unit(), { 'aria-label': 'Branch' });
+    sel.addEventListener('change', () => { G.setUnit(sel.value); onChange(); });
+    return h('div', { class: 'field', style: 'margin:0 0 12px' }, h('label', {}, 'Your branch'), sel);
+  }
+  const guestNote = () => h('p', { class: 'small muted', style: 'margin:4px 0 0' }, 'Showing items your branch has made public. ', h('a', { href: '#/login' }, 'Sign in'), ' to see everything for members.');
+
+  guestRoute('/guest/news', { title: 'News', async render(box) {
+    const list = h('div', { class: 'card-m' }), st = { page: 1 };
+    async function load() {
+      mount(list, skeleton(3));
+      try {
+        const r = await api.get('/public/news', { unit_id: G.unit() || undefined, page: st.page });
+        mount(list, r.data.length ? [r.data.map((a) => h('a', { class: 'item', href: '#/guest/news/' + a.id }, h('div', {}, h('h4', {}, a.priority === 'urgent' ? h('span', { class: 'badge bad', style: 'margin-right:6px' }, 'Urgent') : null, a.title), h('p', {}, a.body), h('div', { class: 'small muted', style: 'margin-top:4px' }, (a.audience || '') + ' · ' + WF.ago(a.published_at))))), pager(r.meta, (p) => { st.page = p; load(); })]
+          : empty('No public news', 'Nothing has been shared publicly for this branch yet.', null, 'megaphone'));
+      } catch (e) { mount(list, errorBox(e, load)); }
+    }
+    mount(box, await branchPicker(() => { st.page = 1; load(); }), list, guestNote()); load();
+  } });
+  guestRoute('/guest/news/:id', { title: 'News', back: '#/guest/news', async render(box, p) {
+    const a = (await api.get('/public/news/' + p.id)).data;
+    mount(box, h('article', { class: 'card-m' }, h('h2', { style: 'margin-top:0' }, a.title), h('div', { class: 'small muted' }, WF.cap(a.category) + ' · ' + WF.dateTime(a.published_at)),
+      h('p', { style: 'white-space:pre-wrap;margin-top:12px' }, a.body),
+      a.attachments.length ? h('div', { class: 'stack', style: 'margin-top:12px' }, a.attachments.map((f) => h('a', { class: 'btn secondary sm', href: '/api/v1/public/news/' + a.id + '/files/' + f.id, download: f.original_name }, icon('download', 16), f.original_name + ' (' + WF.bytes(f.size) + ')'))) : null));
+  } });
+
+  guestRoute('/guest/events', { title: 'Events', async render(box) {
+    const list = h('div');
+    async function load() {
+      mount(list, skeleton(3));
+      try {
+        const r = (await api.get('/public/events', { unit_id: G.unit() || undefined })).data;
+        const mine = new Set(G.signups().map((s) => String(s.event_id)));
+        mount(list, r.length ? r.map((e) => h('a', { class: 'card-m item', href: '#/guest/events/' + e.id, style: 'display:flex;text-decoration:none;color:inherit' }, evDate(e.starts_at),
+          h('div', { class: 'grow' }, h('h4', {}, e.title), h('p', {}, WF.dateTime(e.starts_at) + (e.location ? ' · ' + e.location : '')),
+            h('div', { style: 'margin-top:4px' }, e.status === 'cancelled' ? h('span', { class: 'badge bad' }, 'Cancelled') : mine.has(String(e.id)) ? h('span', { class: 'badge ok' }, 'Signed up on this device') : e.places_left === 0 ? h('span', { class: 'badge warn' }, 'Full') : e.places_left !== null ? h('span', { class: 'small muted' }, e.places_left + ' places left') : null))))
+          : h('div', { class: 'card-m' }, empty('No public events', 'Nothing has been opened to the public for this branch yet.', null, 'calendar')));
+      } catch (e) { mount(list, errorBox(e, load)); }
+    }
+    mount(box, await branchPicker(load), list, guestNote()); load();
+  } });
+  guestRoute('/guest/events/:id', { title: 'Event', back: '#/guest/events', async render(box, p) {
+    const e = (await api.get('/public/events/' + p.id)).data;
+    const mine = G.signups().filter((s) => String(s.event_id) === String(e.id));
+    const info = h('article', { class: 'card-m' }, h('div', { class: 'row', style: 'flex-wrap:nowrap;align-items:flex-start' }, evDate(e.starts_at), h('div', {}, h('h2', { style: 'margin:0' }, e.title),
+      h('div', { class: 'small muted' }, WF.dateTime(e.starts_at) + ' to ' + WF.time(e.ends_at)), e.location ? h('div', { class: 'small muted' }, e.location) : null)),
+      e.description ? h('p', { style: 'white-space:pre-wrap;margin-top:12px' }, e.description) : null,
+      e.places_left !== null && e.status !== 'cancelled' ? h('p', { class: 'small muted' }, e.places_left ? e.places_left + ' places left' : 'This event is full.') : null);
+    let action;
+    if (e.status === 'cancelled') action = h('div', { class: 'alert warn' }, 'This event has been cancelled.');
+    else if (mine.length) action = h('div', { class: 'card-m' }, h('div', { class: 'alert ok', style: 'margin-top:0' }, 'You signed up on this device as ' + mine[0].name + '.'), h('a', { class: 'btn secondary', href: '#/guest/cancel/' + mine[0].token }, 'Cancel my place'));
+    else if (e.places_left === 0) action = null;
+    else {
+      const f = { full_name: input({ autocomplete: 'name', maxlength: 120 }), email: input({ type: 'email', autocomplete: 'email' }), phone: input({ type: 'tel', autocomplete: 'tel', maxlength: 40 }) };
+      const fm = h('form', { novalidate: true, onsubmit: (ev) => ev.preventDefault() }, h('h3', { style: 'margin-top:0' }, 'Sign up'),
+        named('full_name', field('Your name', f.full_name)), named('email', field('Email', f.email)), named('phone', field('Phone', f.phone, { hint: 'Give an email or a phone number, or both, so the organisers can reach you.' })),
+        h('button', { class: 'btn block', type: 'submit', onclick: (ev) => busy(ev.currentTarget, async () => {
+          try {
+            const r = await api.post('/public/events/' + e.id + '/register', { full_name: f.full_name.value, email: f.email.value || null, phone: f.phone.value || null });
+            G.saveSignups([...G.signups(), { event_id: e.id, title: e.title, starts_at: e.starts_at, name: f.full_name.value, token: r.data.cancel_token }]);
+            const link = location.origin + location.pathname + '#/guest/cancel/' + r.data.cancel_token;
+            mount(action, h('div', { class: 'card-m' }, h('div', { class: 'alert ok', style: 'margin-top:0' }, 'You are signed up for ' + e.title + '.'),
+              h('p', { class: 'small' }, 'If you need to cancel, use this link. It is saved on this device, but keep a copy if you might use another phone.'),
+              h('div', { class: 'row', style: 'flex-wrap:nowrap' }, h('input', { class: 'input', readonly: true, value: link, 'aria-label': 'Cancellation link', onfocus: (x) => x.target.select() }),
+                h('button', { class: 'btn secondary sm', type: 'button', onclick: () => navigator.clipboard.writeText(link).then(() => toast('Link copied.'), () => toast('Copy the link by hand.', 'error')) }, 'Copy'))));
+          } catch (x) { showErr(fm, x); }
+        }) }, 'Sign up'));
+      action = h('div', { class: 'card-m' }, fm);
+    }
+    action = action || h('div');
+    mount(box, info, action);
+  } });
+  guestRoute('/guest/cancel/:token', { title: 'Cancel sign-up', back: '#/guest/events', async render(box, p) {
+    const g = (await api.get('/public/registrations/' + p.token)).data;
+    const done = () => { G.saveSignups(G.signups().filter((s) => s.token !== p.token)); };
+    if (g.status === 'cancelled') { done(); mount(box, h('div', { class: 'card-m' }, h('h2', { style: 'margin-top:0' }, g.title), h('p', {}, 'This sign-up has been cancelled.'), h('a', { class: 'btn secondary', href: '#/guest/events' }, 'Back to events'))); return; }
+    mount(box, h('div', { class: 'card-m' }, h('h2', { style: 'margin-top:0' }, g.title), h('p', { class: 'muted' }, WF.dateTime(g.starts_at)), h('p', {}, 'Cancel your place at this event? Your place will be given to someone else.'),
+      h('button', { class: 'btn danger', onclick: (ev) => busy(ev.currentTarget, async () => { try { await api.del('/public/registrations/' + p.token); done(); toast('Your place has been cancelled.'); location.hash = '#/guest/events'; } catch (x) { toast(x.message, 'error'); } }) }, 'Cancel my place')));
+  } });
+
+  guestRoute('/guest/documents', { title: 'Documents', async render(box) {
+    const list = h('div', { class: 'card-m' }), st = { page: 1 };
+    async function load() {
+      mount(list, skeleton(3));
+      try {
+        const r = await api.get('/public/documents', { unit_id: G.unit() || undefined, page: st.page });
+        mount(list, r.data.length ? [r.data.map((d) => h('a', { class: 'item', href: '/api/v1/public/documents/' + d.id + '/file', download: d.original_name }, h('span', { class: 'avatar', 'aria-hidden': 'true', style: 'border-radius:6px' }, icon('file', 18)),
+          h('div', { class: 'grow' }, h('h4', {}, d.title), d.description ? h('p', {}, d.description) : null, h('div', { class: 'small muted', style: 'margin-top:4px' }, d.category + ' · ' + d.unit_name + ' · ' + WF.bytes(d.size))), icon('download', 18))), pager(r.meta, (p) => { st.page = p; load(); })]
+          : empty('No public documents', 'Nothing has been shared publicly for this branch yet.', null, 'file'));
+      } catch (e) { mount(list, errorBox(e, load)); }
+    }
+    mount(box, await branchPicker(() => { st.page = 1; load(); }), list, guestNote()); load();
+  } });
 
   route('/home', { title: 'Home', async render(box) {
     const [feed, ev] = await Promise.all([api.get('/feed', { per_page: 3 }), api.get('/events', { per_page: 3 })]);

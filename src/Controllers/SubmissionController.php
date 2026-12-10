@@ -137,7 +137,7 @@ final class SubmissionController extends BaseController
         if (!Policy::canInPath($r->user, 'content.approve', $s['path'])) {
             throw new ApiException(403, 'You do not have permission to do that.');
         }
-        $v = Validator::validate($r->body, ['decision' => 'required|in:approved,rejected', 'note' => 'sometimes|nullable|string|max:500']);
+        $v = Validator::validate($r->body, ['decision' => 'required|in:approved,rejected', 'note' => 'sometimes|nullable|string|max:500', 'is_public' => 'sometimes|bool']);
         if ($s['status'] !== 'pending') {
             throw new ApiException(409, 'This item has already been reviewed.');
         }
@@ -145,7 +145,7 @@ final class SubmissionController extends BaseController
             throw new ApiException(422, 'Validation failed', ['note' => ['Tell the person why, so they can fix it and resubmit.']]);
         }
         if ($v['decision'] === 'approved') {
-            $publishedId = $this->approve($s, $r->user, $v['note'] ?? null);
+            $publishedId = $this->approve($s, $r->user, $v['note'] ?? null, (bool) ($v['is_public'] ?? false));
             return $this->ok(['id' => (int) $s['id'], 'status' => 'approved', 'published_id' => $publishedId]);
         }
         Db::tx(function () use ($s, $v, $r) {
@@ -185,28 +185,29 @@ final class SubmissionController extends BaseController
     }
 
     /** Create the real item for the submitter's unit, mark the submission approved, notify. Returns the new item's id. */
-    private function approve(array $s, array $approver, ?string $note): int
+    private function approve(array $s, array $approver, ?string $note, bool $public = false): int
     {
         $announcementId = null;
         $eventId = null;
-        $publishedId = Db::tx(function () use ($s, $approver, $note, &$announcementId, &$eventId) {
+        $publishedId = Db::tx(function () use ($s, $approver, $note, $public, &$announcementId, &$eventId) {
             $unit = (int) $s['org_unit_id'];
+            $pub = (int) $public;
             switch ($s['kind']) {
                 case 'news':
                     $id = Db::insert('announcements', ['title' => $s['title'], 'body' => (string) $s['body'], 'category' => $s['category'] ?: 'general',
-                        'priority' => 'normal', 'status' => 'draft', 'author_id' => $s['submitted_by'], 'owner_unit_id' => $unit]);
+                        'priority' => 'normal', 'is_public' => $pub, 'status' => 'draft', 'author_id' => $s['submitted_by'], 'owner_unit_id' => $unit]);
                     Db::exec('INSERT INTO announcement_targets(announcement_id, org_unit_id) VALUES (?,?)', [$id, $unit]);
                     $announcementId = $id;
                     break;
                 case 'event':
                     $id = Db::insert('events', ['title' => $s['title'], 'description' => $s['body'], 'location' => $s['location'], 'starts_at' => $s['starts_at'],
-                        'ends_at' => $s['ends_at'], 'capacity' => $s['capacity'], 'status' => 'published', 'owner_unit_id' => $unit, 'created_by' => $s['submitted_by']]);
+                        'ends_at' => $s['ends_at'], 'capacity' => $s['capacity'], 'status' => 'published', 'is_public' => $pub, 'owner_unit_id' => $unit, 'created_by' => $s['submitted_by']]);
                     Db::exec('INSERT INTO event_targets(event_id, org_unit_id) VALUES (?,?)', [$id, $unit]);
                     $eventId = $id;
                     break;
                 default:
                     $id = Db::insert('documents', ['title' => $s['title'], 'description' => $s['body'], 'category_id' => $s['document_category_id'],
-                        'org_unit_id' => $unit, 'attachment_id' => $s['attachment_id'], 'uploaded_by' => $s['submitted_by']]);
+                        'org_unit_id' => $unit, 'attachment_id' => $s['attachment_id'], 'uploaded_by' => $s['submitted_by'], 'is_public' => $pub]);
                     Db::exec("UPDATE attachments SET owner_type = 'document', owner_id = ? WHERE id = ?", [$id, $s['attachment_id']]);
             }
             Db::update('content_submissions', (int) $s['id'], ['status' => 'approved', 'reviewed_by' => $approver['id'], 'reviewed_at' => Db::now(), 'review_note' => $note, 'published_id' => $id]);

@@ -18,6 +18,8 @@ body.member:has(.m-nav) { padding-bottom: calc(64px + env(safe-area-inset-bottom
 .m-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--paper); border-top: 1px solid var(--stone); padding-bottom: env(safe-area-inset-bottom); }
 .m-nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; color: var(--ink-2); text-decoration: none; font-size: .7rem; font-weight: 500; }
 .m-nav a[aria-current="page"] { color: var(--accent); font-weight: 600; }
+.m-nav.three { grid-template-columns: repeat(3, 1fr); }
+.m-top .btn.sm { margin-right: 4px; }
 
 /* Cards and lists */
 .card-m { background: var(--paper); border: 1px solid var(--stone); border-radius: var(--r-lg); padding: 14px 16px; }
@@ -74,7 +76,7 @@ a.item:hover h4 { color: var(--accent); }
 
 @media (min-width: 760px) {
   body.member:has(.m-nav) { padding-bottom: 0; padding-left: 88px; }
-  .m-nav { top: 0; right: auto; bottom: 0; width: 88px; grid-template-columns: 1fr; grid-auto-rows: 68px; align-content: start; border-top: 0; border-right: 1px solid var(--stone); padding-top: 64px; }
+  .m-nav, .m-nav.three { top: 0; right: auto; bottom: 0; width: 88px; grid-template-columns: 1fr; grid-auto-rows: 68px; align-content: start; border-top: 0; border-right: 1px solid var(--stone); padding-top: 64px; }
   .m-main { padding-top: 24px; }
 }
 

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use App\Controllers\{AuthController, CommsController, ContentController, DirectoryController, EventController, FinanceController, MemberController, OrgController, PrayerController, ReportController, SubmissionController, UserController};
+use App\Controllers\{AuthController, CommsController, ContentController, DirectoryController, EventController, FinanceController, MemberController, OrgController, PrayerController, PublicController, ReportController, SubmissionController, UserController};
 use App\Core\Router;
 
 return function (Router $r): void {
@@ -15,6 +15,19 @@ return function (Router $r): void {
     $r->add('POST', '/auth/reset-password', [AuthController::class, 'reset'], $pub + ['limit' => ['reset', 20, 3600]]);
     $r->add('GET', '/public/units', [AuthController::class, 'publicUnits'], $pub);
     $r->add('GET', '/public/verify/{token}', [MemberController::class, 'verify'], $pub + ['limit' => ['verify', 60, 60]]);
+
+    // Without signing in: only items a leader marked "Show without sign-in"
+    $r->add('GET', '/public/news', [PublicController::class, 'news'], $pub);
+    $r->add('GET', '/public/news/{id}', [PublicController::class, 'newsShow'], $pub);
+    $r->add('GET', '/public/news/{id}/files/{file}', [PublicController::class, 'newsFile'], $pub);
+    $r->add('GET', '/public/events', [PublicController::class, 'events'], $pub);
+    $r->add('GET', '/public/events/{id}', [PublicController::class, 'eventShow'], $pub);
+    $r->add('POST', '/public/events/{id}/register', [PublicController::class, 'register'], $pub + ['limit' => ['guest-register', 10, 3600]]);
+    $r->add('GET', '/public/registrations/{token}', [PublicController::class, 'cancel'], $pub + ['limit' => ['guest-cancel', 30, 3600]]);
+    $r->add('DELETE', '/public/registrations/{token}', [PublicController::class, 'cancel'], $pub + ['limit' => ['guest-cancel', 30, 3600]]);
+    $r->add('GET', '/public/documents', [PublicController::class, 'documents'], $pub);
+    $r->add('GET', '/public/documents/{id}/file', [PublicController::class, 'documentFile'], $pub);
+    $r->add('GET', '/public/document-categories', [ContentController::class, 'categories'], $pub);
 
     // Session / profile (any signed-in user)
     $r->add('POST', '/auth/logout', [AuthController::class, 'logout']);
@@ -137,6 +150,7 @@ return function (Router $r): void {
 
     // Admin: documents, reports, audit
     $r->add('POST', '/admin/documents', [ContentController::class, 'upload'], ['perm' => 'documents.manage']);
+    $r->add('PATCH', '/admin/documents/{id}', [ContentController::class, 'update'], ['perm' => 'documents.manage']);
     $r->add('DELETE', '/admin/documents/{id}', [ContentController::class, 'destroy'], ['perm' => 'documents.manage']);
     $r->add('GET', '/admin/reports/dashboard', [ReportController::class, 'dashboard'], ['perm' => 'reports.view']);
     $r->add('GET', '/admin/audit', [ReportController::class, 'audit'], ['perm' => 'audit.view']);

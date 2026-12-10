@@ -44,8 +44,17 @@ final class EventController extends BaseController
 
     private function counts(): string
     {
-        return "(SELECT COUNT(*) FROM event_registrations x WHERE x.event_id = e.id AND x.status = 'registered') AS registered,
-                (SELECT COUNT(*) FROM attendance a JOIN event_registrations x ON x.id = a.registration_id WHERE x.event_id = e.id) AS attended";
+        return "((SELECT COUNT(*) FROM event_registrations x WHERE x.event_id = e.id AND x.status = 'registered')
+                 + (SELECT COUNT(*) FROM event_guests g WHERE g.event_id = e.id AND g.status = 'registered')) AS registered,
+                ((SELECT COUNT(*) FROM attendance a JOIN event_registrations x ON x.id = a.registration_id WHERE x.event_id = e.id)
+                 + (SELECT COUNT(*) FROM event_guests g WHERE g.event_id = e.id AND g.checked_in_at IS NOT NULL AND g.status = 'registered')) AS attended";
+    }
+
+    /** Places taken: member registrations plus people who signed up without an account. */
+    public static function taken(int $eventId): int
+    {
+        return (int) Db::val("SELECT (SELECT COUNT(*) FROM event_registrations WHERE event_id = ? AND status = 'registered')
+                                   + (SELECT COUNT(*) FROM event_guests WHERE event_id = ? AND status = 'registered')", [$eventId, $eventId]);
     }
 
     /* ---------- admin ---------- */
@@ -69,8 +78,9 @@ final class EventController extends BaseController
         $e = $this->evAdmin($r, $this->id($r));
         unset($e['owner_path']);
         $e['targets'] = Db::all('SELECT o.id, o.name FROM event_targets t JOIN org_units o ON o.id = t.org_unit_id WHERE t.event_id = ?', [$e['id']]);
-        $e['registered'] = (int) Db::val("SELECT COUNT(*) FROM event_registrations WHERE event_id = ? AND status = 'registered'", [$e['id']]);
-        $e['attended'] = (int) Db::val('SELECT COUNT(*) FROM attendance a JOIN event_registrations x ON x.id = a.registration_id WHERE x.event_id = ?', [$e['id']]);
+        $e['registered'] = self::taken((int) $e['id']);
+        $e['attended'] = (int) Db::val('SELECT COUNT(*) FROM attendance a JOIN event_registrations x ON x.id = a.registration_id WHERE x.event_id = ?', [$e['id']])
+            + (int) Db::val("SELECT COUNT(*) FROM event_guests WHERE event_id = ? AND status = 'registered' AND checked_in_at IS NOT NULL", [$e['id']]);
         return $this->ok($e);
     }
 
@@ -80,7 +90,7 @@ final class EventController extends BaseController
         return [
             'title' => $req . 'string|max:160', 'description' => 'sometimes|nullable|string|max:10000', 'location' => 'sometimes|nullable|string|max:200',
             'starts_at' => $req . 'datetime', 'ends_at' => $req . 'datetime', 'capacity' => 'sometimes|nullable|int|min:1',
-            'status' => 'sometimes|in:draft,published,cancelled', 'targets' => ($create ? 'required' : 'sometimes') . '|array',
+            'status' => 'sometimes|in:draft,published,cancelled', 'is_public' => 'sometimes|bool', 'targets' => ($create ? 'required' : 'sometimes') . '|array',
         ];
     }
 
@@ -95,7 +105,7 @@ final class EventController extends BaseController
             $id = Db::insert('events', [
                 'title' => $v['title'], 'description' => $v['description'] ?? null, 'location' => $v['location'] ?? null,
                 'starts_at' => $v['starts_at'], 'ends_at' => $v['ends_at'], 'capacity' => $v['capacity'] ?? null,
-                'status' => $v['status'] ?? 'published', 'owner_unit_id' => $targets[0], 'created_by' => $r->user['id'],
+                'status' => $v['status'] ?? 'published', 'is_public' => (int) ($v['is_public'] ?? false), 'owner_unit_id' => $targets[0], 'created_by' => $r->user['id'],
             ]);
             foreach ($targets as $t) {
                 Db::exec('INSERT INTO event_targets(event_id, org_unit_id) VALUES (?,?)', [$id, $t]);
@@ -133,10 +143,13 @@ final class EventController extends BaseController
         if ($end < $start) {
             throw new ApiException(422, 'Validation failed', ['ends_at' => ['The end must not be before the start.']]);
         }
-        if (isset($v['capacity']) && $v['capacity'] < (int) Db::val("SELECT COUNT(*) FROM event_registrations WHERE event_id = ? AND status = 'registered'", [$id])) {
+        if (isset($v['capacity']) && $v['capacity'] < self::taken($id)) {
             throw new ApiException(422, 'Validation failed', ['capacity' => ['Capacity is lower than the number already registered.']]);
         }
-        $up = array_intersect_key($v, array_flip(['title', 'description', 'location', 'starts_at', 'ends_at', 'capacity', 'status']));
+        $up = array_intersect_key($v, array_flip(['title', 'description', 'location', 'starts_at', 'ends_at', 'capacity', 'status', 'is_public']));
+        if (isset($up['is_public'])) {
+            $up['is_public'] = (int) $up['is_public'];
+        }
         Db::tx(function () use ($id, $v, $up, $r) {
             if (isset($v['targets'])) {
                 $targets = $this->targetUnits($r->user, 'events.manage', $v['targets']);
@@ -158,10 +171,25 @@ final class EventController extends BaseController
     {
         $id = $this->id($r);
         $this->evAdmin($r, $id);
-        return $this->ok(Db::all(
-            "SELECT x.id AS registration_id, m.id AS member_id, m.membership_number, m.first_name, m.last_name, o.name AS unit_name, x.status, x.created_at, a.checked_in_at
+        $members = Db::all(
+            "SELECT x.id AS registration_id, NULL AS guest_id, m.id AS member_id, m.membership_number, m.first_name, m.last_name, o.name AS unit_name, x.status, x.created_at, a.checked_in_at,
+                    'app' AS source, NULL AS email, NULL AS phone
                FROM event_registrations x JOIN members m ON m.id = x.member_id JOIN org_units o ON o.id = m.org_unit_id
-               LEFT JOIN attendance a ON a.registration_id = x.id WHERE x.event_id = ? ORDER BY m.last_name, m.first_name", [$id]));
+               LEFT JOIN attendance a ON a.registration_id = x.id WHERE x.event_id = ?", [$id]);
+        $guests = Db::all(
+            "SELECT NULL AS registration_id, g.id AS guest_id, g.member_id, m.membership_number, g.full_name, o.name AS unit_name, g.status, g.created_at, g.checked_in_at,
+                    'guest' AS source, g.email, g.phone
+               FROM event_guests g LEFT JOIN members m ON m.id = g.member_id LEFT JOIN org_units o ON o.id = m.org_unit_id WHERE g.event_id = ?", [$id]);
+        foreach ($guests as &$g) {
+            $parts = explode(' ', (string) $g['full_name'], 2);
+            $g['first_name'] = $parts[0];
+            $g['last_name'] = $parts[1] ?? '';
+            unset($g['full_name']);
+        }
+        unset($g);
+        $all = array_merge($members, $guests);
+        usort($all, fn ($a, $b) => strcasecmp($a['last_name'] . ' ' . $a['first_name'], $b['last_name'] . ' ' . $b['first_name']));
+        return $this->ok($all);
     }
 
     public function checkin(Request $r): Response
@@ -171,7 +199,20 @@ final class EventController extends BaseController
         if (!Policy::canInPath($r->user, 'events.checkin', $e['owner_path'])) {
             throw new ApiException(403, 'You do not have permission to do that.');
         }
-        $v = Validator::validate($r->body, ['registration_id' => 'required|int', 'present' => 'sometimes|bool']);
+        $v = Validator::validate($r->body, ['registration_id' => 'sometimes|int', 'guest_id' => 'sometimes|int', 'present' => 'sometimes|bool']);
+        if (isset($v['guest_id'])) {
+            $g = Db::one("SELECT id FROM event_guests WHERE id = ? AND event_id = ? AND status = 'registered'", [$v['guest_id'], $id]);
+            if (!$g) {
+                throw new ApiException(404, 'Registration not found.');
+            }
+            $present = $v['present'] ?? true;
+            Db::exec('UPDATE event_guests SET checked_in_at = ?, checked_in_by = ? WHERE id = ?', [$present ? Db::now() : null, $present ? $r->user['id'] : null, $g['id']]);
+            Audit::log($r->user, 'event.attendance', 'event', $id, null, ['guest_id' => $g['id'], 'present' => $present]);
+            return $this->ok(['ok' => true]);
+        }
+        if (!isset($v['registration_id'])) {
+            throw new ApiException(422, 'Validation failed', ['registration_id' => ['This field is required.']]);
+        }
         $reg = Db::one("SELECT * FROM event_registrations WHERE id = ? AND event_id = ? AND status = 'registered'", [$v['registration_id'], $id]);
         if (!$reg) {
             throw new ApiException(404, 'Registration not found.');
@@ -193,6 +234,10 @@ final class EventController extends BaseController
             "SELECT o.name AS unit, COUNT(*) AS registered, SUM(CASE WHEN a.registration_id IS NOT NULL THEN 1 ELSE 0 END) AS attended
                FROM event_registrations x JOIN members m ON m.id = x.member_id JOIN org_units o ON o.id = m.org_unit_id
                LEFT JOIN attendance a ON a.registration_id = x.id WHERE x.event_id = ? AND x.status = 'registered' GROUP BY o.id ORDER BY o.name", [$id]);
+        $gs = Db::one("SELECT COUNT(*) AS registered, SUM(CASE WHEN checked_in_at IS NOT NULL THEN 1 ELSE 0 END) AS attended FROM event_guests WHERE event_id = ? AND status = 'registered'", [$id]);
+        if ((int) $gs['registered'] > 0) {
+            $by[] = ['unit' => 'Signed up without an account', 'registered' => (int) $gs['registered'], 'attended' => (int) $gs['attended']];
+        }
         $reg = array_sum(array_column($by, 'registered'));
         $att = array_sum(array_column($by, 'attended'));
         return $this->ok(['event' => ['id' => $id, 'title' => $e['title'], 'starts_at' => $e['starts_at']], 'registered' => $reg, 'attended' => $att,
@@ -242,7 +287,7 @@ final class EventController extends BaseController
             if ($existing && $existing['status'] === 'registered') {
                 throw new ApiException(409, 'You are already registered.');
             }
-            if ($e['capacity'] !== null && (int) Db::val("SELECT COUNT(*) FROM event_registrations WHERE event_id = ? AND status = 'registered'", [$id]) >= (int) $e['capacity']) {
+            if ($e['capacity'] !== null && self::taken($id) >= (int) $e['capacity']) {
                 throw new ApiException(409, 'This event is full.');
             }
             if ($existing) {

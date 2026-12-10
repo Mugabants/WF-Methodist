@@ -30,7 +30,7 @@ final class CommsController extends BaseController
     public function adminList(Request $r): Response
     {
         [$scope, $p] = Policy::scopeWhere($r->user, 'announcements.manage', 'o.path');
-        $sql = "SELECT a.id, a.title, a.category, a.priority, a.status, a.publish_at, a.published_at, a.created_at, u.full_name AS author,
+        $sql = "SELECT a.id, a.title, a.category, a.priority, a.status, a.is_public, a.publish_at, a.published_at, a.created_at, u.full_name AS author,
                        (SELECT COUNT(*) FROM announcement_recipients x WHERE x.announcement_id = a.id) AS delivered,
                        (SELECT COUNT(*) FROM announcement_recipients x WHERE x.announcement_id = a.id AND x.read_at IS NOT NULL) AS read_count
                   FROM announcements a JOIN org_units o ON o.id = a.owner_unit_id JOIN users u ON u.id = a.author_id WHERE $scope";
@@ -59,7 +59,7 @@ final class CommsController extends BaseController
             'title' => $req . 'string|max:160', 'body' => $req . 'string|max:10000',
             'category' => 'sometimes|in:' . implode(',', Announcements::CATEGORIES), 'priority' => 'sometimes|in:normal,urgent',
             'publish_at' => 'sometimes|nullable|datetime', 'targets' => ($create ? 'required' : 'sometimes') . '|array',
-            'action' => 'sometimes|in:draft,publish,schedule',
+            'action' => 'sometimes|in:draft,publish,schedule', 'is_public' => 'sometimes|bool',
         ];
     }
 
@@ -73,7 +73,7 @@ final class CommsController extends BaseController
         }
         $id = Db::tx(function () use ($v, $targets, $r, $action) {
             $id = Db::insert('announcements', [
-                'title' => $v['title'], 'body' => $v['body'], 'category' => $v['category'] ?? 'general', 'priority' => $v['priority'] ?? 'normal',
+                'title' => $v['title'], 'body' => $v['body'], 'category' => $v['category'] ?? 'general', 'priority' => $v['priority'] ?? 'normal', 'is_public' => (int) ($v['is_public'] ?? false),
                 'status' => $action === 'schedule' ? 'scheduled' : 'draft', 'author_id' => $r->user['id'], 'owner_unit_id' => $targets[0],
                 'publish_at' => $action === 'schedule' ? $v['publish_at'] : null,
             ]);
@@ -93,11 +93,15 @@ final class CommsController extends BaseController
     {
         $id = $this->id($r);
         $a = $this->annAdmin($r, $id);
-        if ($a['status'] === 'published' || $a['status'] === 'archived') {
+        $v = Validator::validate($r->body, $this->rules(false));
+        $onlyVisibility = array_keys($v) === ['is_public'];
+        if (($a['status'] === 'published' || $a['status'] === 'archived') && !$onlyVisibility) {
             throw new ApiException(409, 'Published announcements cannot be edited. Archive it and post a new one.');
         }
-        $v = Validator::validate($r->body, $this->rules(false));
-        $up = array_intersect_key($v, array_flip(['title', 'body', 'category', 'priority', 'publish_at']));
+        $up = array_intersect_key($v, array_flip(['title', 'body', 'category', 'priority', 'publish_at', 'is_public']));
+        if (isset($up['is_public'])) {
+            $up['is_public'] = (int) $up['is_public'];
+        }
         Db::tx(function () use ($id, $v, $up, $r) {
             if (isset($v['targets'])) {
                 $targets = $this->targetUnits($r->user, 'announcements.manage', $v['targets']);

@@ -10,6 +10,12 @@ Both use the same account. A leader can sign in to both.
 
 ## Part 1: Member app (`/app/`)
 
+### Without an account
+
+On the sign-in page, **Continue without signing in** opens News, Events and Documents for anyone, with no account needed. Choose your branch at the top of each list. Only items a leader has marked **Show without sign-in** appear here.
+
+To sign up for an event, open it and enter your name and an email address or phone number. You get a cancellation link, which is saved on that phone. Keep a copy if you might cancel from another device. If your email or phone matches your member record, leaders will see that you are a member.
+
 ### Getting started
 
 1. Open the member app link your branch shared and choose **Create an account**.
@@ -106,6 +112,17 @@ Write a title and message and pick a category. Mark it *urgent* if needed. Then 
 ### Events
 
 Create an event with a date, time, location, optional capacity and the units invited. Members invited are notified and can register. On the day, open the event to **check in** attendees, then view the **attendance report**.
+
+### Sharing with people who are not signed in
+
+News, events and documents are for members only unless you tick **Show without sign-in**:
+
+- **Announcements**: on the form, or later in the announcement's details (even after it is published).
+- **Events**: on the event form. People without an account can then also sign up. They appear in the registrations list marked **No account**, with their email or phone, and can be checked in like anyone else. Their sign-ups use the same places as members' sign-ups.
+- **Documents**: when uploading, or with the **Without sign-in** box in the documents list.
+- **Approvals**: tick **Also show without sign-in** next to **Approve and publish**.
+
+Anyone with the member app link can read these items, so never tick the box for internal notices, finances or personal details.
 
 ### Approvals
 
