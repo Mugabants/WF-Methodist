@@ -49,6 +49,7 @@
     logout: 'M10 4H5v16h5M15 8l4 4-4 4M19 12H9',
     plus: 'M12 5v14M5 12h14',
     x: 'M6 6l12 12M18 6L6 18',
+    back: 'M15 5l-7 7 7 7',
     menu: 'M4 6h16M4 12h16M4 18h16',
     download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
     check: 'M5 12l5 5 9-10',
@@ -65,16 +66,10 @@
       svg('path', { d: ICONS[name] || ICONS.info }));
   }
 
-  /** Interlinked rings: the fellowship motif used on the brand mark, login and card. */
-  function rings(extra = {}) {
-    const c = (cx) => svg('circle', { cx, cy: 50, r: 26, fill: 'none', stroke: 'currentColor', 'stroke-width': 4 });
-    return svg('svg', Object.assign({ viewBox: '0 0 140 100', 'aria-hidden': 'true', focusable: 'false' }, extra), c(42), c(70), c(98));
-  }
+  /** Plain wordmark: initials tile plus name. sub = second line (defaults to the full federation name). */
   function brandMark(sub) {
-    return h('div', { class: 'brandmark' },
-      svg('svg', { viewBox: '0 0 140 100', 'aria-hidden': 'true', style: 'color:#d9b25c' },
-        ...[42, 70, 98].map((cx) => svg('circle', { cx, cy: 50, r: 26, fill: 'none', stroke: 'currentColor', 'stroke-width': 7 }))),
-      h('div', {}, h('b', {}, 'World Federation'), h('span', {}, sub || 'Methodist and Uniting Church Women')));
+    return h('div', { class: 'brandmark' }, h('span', { class: 'logo', 'aria-hidden': 'true' }, 'WF'),
+      h('div', {}, h('b', {}, 'WFMUCW'), h('span', {}, sub || 'World Federation of Methodist and Uniting Church Women')));
   }
 
   /* ---------- formatting ---------- */
@@ -218,7 +213,7 @@
     const id = input.id || (input.id = 'f' + Math.random().toString(36).slice(2, 8));
     const err = h('div', { class: 'error', id: id + '-err', role: 'alert' });
     input.setAttribute('aria-describedby', id + '-err');
-    const w = h('div', { class: 'field' + (opts.class ? ' ' + opts.class : '') }, h('label', { for: id }, label), input, opts.hint ? h('div', { class: 'hint' }, opts.hint) : null, err);
+    const w = h('div', { class: 'field' + (opts.class ? ' ' + opts.class : '') }, h('label', { for: id }, label), input._wrap || input, opts.hint ? h('div', { class: 'hint' }, opts.hint) : null, err);
     w.setError = (m) => { err.textContent = m || ''; input.setAttribute('aria-invalid', m ? 'true' : 'false'); };
     return w;
   }
@@ -231,6 +226,44 @@
     if (first) { const i = first.querySelector('input,select,textarea'); i && i.focus(); }
   }
   const input = (attrs) => h('input', Object.assign({ class: 'input' }, attrs));
+  /** Password input with a Show/Hide button. Returns the <input>; field() places its wrapper. */
+  function password(attrs) {
+    const el = h('input', Object.assign({ class: 'input', type: 'password', autocapitalize: 'off', spellcheck: 'false' }, attrs, { type: 'password' }));
+    const btn = h('button', { type: 'button', class: 'pw-toggle', 'aria-pressed': 'false', 'aria-label': 'Show password' }, 'Show');
+    btn.addEventListener('click', () => {
+      const show = el.type === 'password';
+      el.type = show ? 'text' : 'password';
+      btn.textContent = show ? 'Hide' : 'Show';
+      btn.setAttribute('aria-pressed', String(show));
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      el.focus();
+    });
+    el._wrap = h('div', { class: 'pw' }, el, btn);
+    return el;
+  }
+
+  /** Account dropdown: trigger content + list of [label, icon, href|onclick, cls]. Closes on outside click / Escape. */
+  function menu(trigger, label, header, items) {
+    const pop = h('div', { class: 'menu-pop', role: 'menu', hidden: true });
+    const btn = h('button', { type: 'button', class: 'menu-btn-acc', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': label }, trigger);
+    const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', key); };
+    const outside = (e) => { if (!wrap.contains(e.target)) close(); };
+    const key = (e) => { if (e.key === 'Escape') { close(); btn.focus(); } };
+    btn.addEventListener('click', () => {
+      if (!pop.hidden) return close();
+      pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
+      document.addEventListener('mousedown', outside); document.addEventListener('keydown', key);
+      const f = pop.querySelector('a,button'); f && f.focus();
+    });
+    pop.append(header || '', ...items.map(([text, ic, act, cls]) => {
+      const kids = [ic ? icon(ic, 18) : null, text];
+      const el = typeof act === 'string' ? h('a', { href: act, role: 'menuitem', class: cls }, kids) : h('button', { type: 'button', role: 'menuitem', class: cls, onclick: act }, kids);
+      el.addEventListener('click', close);
+      return el;
+    }));
+    const wrap = h('div', { class: 'menu' }, btn, pop);
+    return wrap;
+  }
   const select = (options, value, attrs) => h('select', Object.assign({ class: 'input' }, attrs), options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return h('option', { value: v, selected: String(v) === String(value) }, l); }));
   const textarea = (attrs) => h('textarea', Object.assign({ class: 'input' }, attrs));
 
@@ -249,7 +282,7 @@
   function debounce(fn, ms = 300) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
   /* ---------- charts (SVG, no dependencies) ---------- */
-  const PAL = ['#4e1631', '#b88a2e', '#2f7a78', '#7b6d8d', '#a4262c', '#5a7d3a'];
+  const PAL = ['#6b1d45', '#3e6a8a', '#4c7a59', '#a26b2c', '#77708a', '#a5383d'];
   function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
   function axisFmt(v) { return v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(v % 1e3 ? 1 : 0) + 'k' : String(v); }
 
@@ -291,9 +324,9 @@
       g.append(svg('circle', { cx: 70, cy: 70, r: R, fill: 'none', stroke: it.color || PAL[i % PAL.length], 'stroke-width': 18, 'stroke-dasharray': `${len} ${C - len}`, 'stroke-dashoffset': -off, transform: 'rotate(-90 70 70)' }, svg('title', {}, `${it.label}: ${it.value}`)));
       off += len;
     });
-    g.append(svg('text', { x: 70, y: 76, 'text-anchor': 'middle', style: 'font:600 22px var(--serif);fill:var(--mulberry)' }, String(center ?? total)));
+    g.append(svg('text', { x: 70, y: 76, 'text-anchor': 'middle', style: 'font:600 20px var(--sans);fill:var(--ink)' }, String(center ?? total)));
     return h('div', { class: 'row', style: 'gap:20px' }, g, h('div', { class: 'legend', style: 'flex-direction:column;gap:6px;margin:0' }, items.map((it, i) => h('span', {}, h('i', { style: `background:${it.color || PAL[i % PAL.length]}` }), `${it.label} (${it.value})`))));
   }
 
-  window.WF = { h, svg, clear, mount, icon, rings, brandMark, money, setCurrency, date, dateTime, time, ago, toInputDT, fromInputDT, cap, bytes, badge, createApi, toast, modal, confirmDialog, busy, field, showErrors, input, select, textarea, empty, skeleton, errorBox, pager, debounce, barChart, hbars, donut, PAL, parseDate };
+  window.WF = { h, svg, clear, mount, icon, brandMark, password, menu, money, setCurrency, date, dateTime, time, ago, toInputDT, fromInputDT, cap, bytes, badge, createApi, toast, modal, confirmDialog, busy, field, showErrors, input, select, textarea, empty, skeleton, errorBox, pager, debounce, barChart, hbars, donut, PAL, parseDate };
 })();

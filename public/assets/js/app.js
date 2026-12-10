@@ -18,12 +18,20 @@
     const tab = (href, label, ic) => h('a', { href, 'aria-current': cur === href || (href !== '#/home' && cur.startsWith(href + '/')) ? 'page' : null }, icon(ic, 22), label);
     document.title = title + ' · WFMUCW';
     mount(root,
-      h('header', { class: 'm-top' }, opts.back ? h('button', { class: 'back', 'aria-label': 'Back', onclick: () => (history.length > 1 ? history.back() : (location.hash = opts.back)) }, icon('x', 22)) : null, h('h1', {}, title),
-        h('a', { class: 'icon-btn', href: '#/notifications', 'aria-label': 'Notifications' + (S.unread ? ', ' + S.unread + ' unread' : '') }, icon('bell', 24), S.unread ? h('span', { class: 'dot', 'aria-hidden': 'true' }, S.unread > 9 ? '9+' : S.unread) : null)),
+      h('header', { class: 'm-top' }, opts.back ? h('button', { class: 'back', 'aria-label': 'Back', onclick: () => (history.length > 1 ? history.back() : (location.hash = opts.back)) }, icon('back', 22)) : null, h('h1', {}, title),
+        h('a', { class: 'icon-btn', href: '#/notifications', 'aria-label': 'Notifications' + (S.unread ? ', ' + S.unread + ' unread' : '') }, icon('bell', 22), S.unread ? h('span', { class: 'dot', 'aria-hidden': 'true' }, S.unread > 9 ? '9+' : S.unread) : null),
+        accountMenu()),
       h('main', { class: 'm-main', id: 'main', tabindex: '-1' }, content),
       h('nav', { class: 'm-nav', 'aria-label': 'Main' }, tab('#/home', 'Home', 'home'), tab('#/news', 'News', 'megaphone'), tab('#/events', 'Events', 'calendar'), tab('#/card', 'My card', 'card'), tab('#/more', 'More', 'menu')));
     window.scrollTo(0, 0);
     return document.getElementById('main');
+  }
+
+  function accountMenu() {
+    const name = S.me.member ? S.me.member.first_name + ' ' + S.me.member.last_name : S.me.full_name;
+    const av = h('span', { class: 'avatar', 'aria-hidden': 'true', style: 'width:30px;height:30px;font-size:.75rem' }, name.split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase());
+    return WF.menu(av, 'Account menu', h('div', { class: 'who' }, h('b', {}, name), h('span', { class: 'muted' }, S.me.email)),
+      [['My profile', 'user', '#/profile'], ['Sign out', 'logout', signOut, 'signout']]);
   }
 
   async function render() {
@@ -49,34 +57,37 @@
     const err = h('div', { role: 'alert' });
     let body;
     if (kind === 'login') {
-      const email = input({ type: 'email', autocomplete: 'username', required: true }), pw = input({ type: 'password', autocomplete: 'current-password', required: true });
+      const email = input({ type: 'email', autocomplete: 'username', required: true }), pw = WF.password({ autocomplete: 'current-password', required: true });
       body = h('form', { novalidate: true, onsubmit: async (e) => { e.preventDefault(); err.replaceChildren(); await busy(e.currentTarget.querySelector('button[type=submit]'), async () => { try { const r = await api.post('/auth/login', { email: email.value, password: pw.value, client: 'mobile', device_name: navigator.platform || 'browser' }); api.store.set(r.data.token); S.me = r.data.user; location.hash = '#/home'; } catch (x) { err.replaceChildren(h('div', { class: 'alert error' }, x.message)); } }); } },
         err, field('Email', email), field('Password', pw), h('button', { class: 'btn block', type: 'submit' }, 'Sign in'),
-        h('p', { style: 'text-align:center;margin-top:16px' }, h('a', { href: '#/forgot' }, 'Forgot your password?')), h('p', { style: 'text-align:center' }, 'New here? ', h('a', { href: '#/register' }, 'Create an account')));
+        h('div', { class: 'auth-foot' }, h('p', {}, h('a', { href: '#/forgot' }, 'Forgot your password?')), h('p', {}, 'No account yet? ', h('a', { href: '#/register' }, 'Create one'))));
     } else if (kind === 'register') {
       let units = []; try { units = (await api.get('/public/units')).data; } catch (e) { /* shown below */ }
-      const f = { first_name: input({ autocomplete: 'given-name' }), last_name: input({ autocomplete: 'family-name' }), email: input({ type: 'email', autocomplete: 'email' }), phone: input({ type: 'tel', autocomplete: 'tel' }), password: input({ type: 'password', autocomplete: 'new-password' }), unit: select([['', 'Choose your branch'], ...units.map((u) => [u.id, u.name + (u.parent_name ? ' (' + u.parent_name + ')' : '')])], '') };
+      const f = { first_name: input({ autocomplete: 'given-name' }), last_name: input({ autocomplete: 'family-name' }), email: input({ type: 'email', autocomplete: 'email' }), phone: input({ type: 'tel', autocomplete: 'tel' }), password: WF.password({ autocomplete: 'new-password' }), unit: select([['', 'Choose your branch'], ...units.map((u) => [u.id, u.name + (u.parent_name ? ' (' + u.parent_name + ')' : '')])], '') };
       body = h('form', { novalidate: true, onsubmit: async (e) => { e.preventDefault(); err.replaceChildren(); const fm = e.currentTarget; await busy(fm.querySelector('button[type=submit]'), async () => { try { const r = await api.post('/auth/register', { first_name: f.first_name.value, last_name: f.last_name.value, email: f.email.value, phone: f.phone.value || null, password: f.password.value, unit_id: Number(f.unit.value) || 0, client: 'mobile' }); api.store.set(r.data.token); S.me = r.data.user; toast('Welcome! Your branch leader will confirm your membership.'); location.hash = '#/home'; } catch (x) { showErr(fm, x); } }); } },
         err, !units.length ? h('div', { class: 'alert warn' }, 'No branches are available yet. Please ask your leader to add your branch.') : null,
         named('first_name', field('First name', f.first_name)), named('last_name', field('Last name', f.last_name)), named('email', field('Email', f.email)), named('phone', field('Phone (optional)', f.phone)), named('unit_id', field('Branch', f.unit)),
-        named('password', field('Password', f.password, { hint: 'At least 8 characters, with letters and numbers.' })), h('button', { class: 'btn block', type: 'submit' }, 'Create account'), h('p', { style: 'text-align:center;margin-top:16px' }, 'Already registered? ', h('a', { href: '#/login' }, 'Sign in')));
+        named('password', field('Password', f.password, { hint: 'At least 8 characters, with letters and numbers.' })), h('button', { class: 'btn block', type: 'submit' }, 'Create account'), h('div', { class: 'auth-foot' }, h('p', {}, 'Already registered? ', h('a', { href: '#/login' }, 'Sign in'))));
     } else if (kind === 'forgot') {
       const email = input({ type: 'email', autocomplete: 'username' });
       body = h('form', { onsubmit: async (e) => { e.preventDefault(); await busy(e.currentTarget.querySelector('button'), async () => { try { await api.post('/auth/forgot-password', { email: email.value }); err.replaceChildren(h('div', { class: 'alert ok' }, 'If an account exists for that email, a reset link has been sent. It works for one hour.')); } catch (x) { err.replaceChildren(h('div', { class: 'alert error' }, x.message)); } }); } },
-        h('p', {}, 'Enter your email and we will send you a link to choose a new password.'), err, field('Email', email), h('button', { class: 'btn block', type: 'submit' }, 'Send reset link'), h('p', { style: 'text-align:center;margin-top:16px' }, h('a', { href: '#/login' }, 'Back to sign in')));
+        err, field('Email', email), h('button', { class: 'btn block', type: 'submit' }, 'Send reset link'), h('div', { class: 'auth-foot' }, h('p', {}, h('a', { href: '#/login' }, 'Back to sign in'))));
     } else {
-      const token = new URLSearchParams(location.hash.split('?')[1] || '').get('token') || '', pw = input({ type: 'password', autocomplete: 'new-password' });
+      const token = new URLSearchParams(location.hash.split('?')[1] || '').get('token') || '', pw = WF.password({ autocomplete: 'new-password' });
       body = h('form', { onsubmit: async (e) => { e.preventDefault(); const fm = e.currentTarget; await busy(fm.querySelector('button'), async () => { try { await api.post('/auth/reset-password', { token, password: pw.value }); toast('Password updated. Please sign in.'); location.hash = '#/login'; } catch (x) { if (x.status === 422 && !x.errors.password) err.replaceChildren(h('div', { class: 'alert error' }, x.message)); else showErr(fm, x); } }); } },
         err, named('password', field('New password', pw, { hint: 'At least 8 characters, with letters and numbers.' })), h('button', { class: 'btn block', type: 'submit' }, 'Save new password'));
     }
-    const titles = { login: ['Welcome back', 'Sign in to see news, events and your membership card.'], register: ['Join the fellowship', 'Create your member account.'], forgot: ['Reset password', 'We will help you get back in.'], reset: ['Choose a new password', ''] };
+    const titles = { login: ['Sign in', 'Member app'], register: ['Create an account', 'A leader at your branch confirms new memberships.'], forgot: ['Reset your password', 'We will email you a link to choose a new one.'], reset: ['Choose a new password', ''] };
     document.title = titles[kind][0] + ' · WFMUCW';
-    mount(root, h('div', { class: 'm-auth' }, h('header', {}, WF.brandMark(), h('h1', {}, titles[kind][0]), h('p', {}, titles[kind][1]), WF.rings({ class: 'rings' })), h('main', { id: 'main' }, body)));
+    authPage(titles[kind][0], titles[kind][1], body);
+  }
+  function authPage(title, lead, body) {
+    mount(root, h('main', { class: 'auth', id: 'main', tabindex: '-1' }, h('div', { class: 'auth-card' }, WF.brandMark(), h('h1', {}, title), lead ? h('p', { class: 'lead' }, lead) : null, body)));
   }
   function mustChange() {
-    const cur = input({ type: 'password', autocomplete: 'current-password' }), nw = input({ type: 'password', autocomplete: 'new-password' });
-    const fm = h('form', { onsubmit: async (e) => { e.preventDefault(); await busy(fm.querySelector('button'), async () => { try { await api.post('/me/password', { current_password: cur.value, password: nw.value }); S.me = null; toast('Password changed.'); render(); } catch (x) { showErr(fm, x); } }); } }, h('p', {}, 'Your account uses a temporary password. Choose your own to continue.'), named('current_password', field('Temporary password', cur)), named('password', field('New password', nw)), h('button', { class: 'btn block', type: 'submit' }, 'Save'));
-    mount(root, h('div', { class: 'm-auth' }, h('header', {}, WF.brandMark(), h('h1', {}, 'One more step'), WF.rings({ class: 'rings' })), h('main', { id: 'main' }, fm)));
+    const cur = WF.password({ autocomplete: 'current-password' }), nw = WF.password({ autocomplete: 'new-password' });
+    const fm = h('form', { onsubmit: async (e) => { e.preventDefault(); await busy(fm.querySelector('button'), async () => { try { await api.post('/me/password', { current_password: cur.value, password: nw.value }); S.me = null; toast('Password changed.'); render(); } catch (x) { showErr(fm, x); } }); } }, named('current_password', field('Temporary password', cur)), named('password', field('New password', nw)), h('button', { class: 'btn block', type: 'submit' }, 'Save'));
+    authPage('Choose your own password', 'Your account uses a temporary password. Set your own to continue.', [fm, h('div', { class: 'auth-foot' }, h('button', { class: 'btn ghost sm', onclick: signOut }, 'Sign out'))]);
   }
 
   /* ---------------- public card verification ---------------- */
@@ -86,10 +97,10 @@
       const r = (await api.get('/public/verify/' + token)).data;
       if (!r.status) throw new Error('unknown');
       const ok = r.valid;
-      body = h('div', { class: 'vfy' }, h('div', { class: 'big' + (ok ? '' : ' bad') }, icon(ok ? 'check' : 'x', 44)), h('h2', {}, ok ? 'Valid member' : 'Membership not active'), h('p', { class: 'serif', style: 'font-size:1.3rem;margin:0 auto 4px' }, r.name), h('p', { class: 'muted', style: 'margin:0 auto' }, r.unit || r.unit_name), h('p', {}, badge(r.status)));
-    } catch (e) { body = h('div', { class: 'vfy' }, h('div', { class: 'big bad' }, icon('x', 44)), h('h2', {}, 'Card not recognised'), h('p', { class: 'muted', style: 'margin:0 auto' }, 'This code is not a valid, current membership card.')); }
+      body = h('div', { class: 'vfy' }, h('div', { class: 'big' + (ok ? '' : ' bad') }, icon(ok ? 'check' : 'x', 32)), h('h2', {}, ok ? 'Valid member' : 'Membership not active'), h('p', { style: 'font-size:1.15rem;font-weight:600;margin:0 auto 4px' }, r.name), h('p', { class: 'muted', style: 'margin:0 auto' }, r.unit || r.unit_name), h('p', {}, badge(r.status)));
+    } catch (e) { body = h('div', { class: 'vfy' }, h('div', { class: 'big bad' }, icon('x', 32)), h('h2', {}, 'Card not recognised'), h('p', { class: 'muted', style: 'margin:0 auto' }, 'This code is not a valid, current membership card.')); }
     document.title = 'Membership check · WFMUCW';
-    mount(root, h('div', { class: 'm-auth' }, h('header', {}, WF.brandMark(), h('h1', {}, 'Membership check'), h('p', {}, 'Shows only the member\'s first name, surname initial, branch and status.'), WF.rings({ class: 'rings' })), h('main', { id: 'main' }, body)));
+    authPage('Membership check', 'Shows only first name, surname initial, branch and status.', body);
   }
 
   /* ---------------- home ---------------- */
@@ -100,10 +111,10 @@
   route('/home', { title: 'Home', async render(box) {
     const [feed, ev] = await Promise.all([api.get('/feed', { per_page: 3 }), api.get('/events', { per_page: 3 })]);
     const m = S.me.member, pending = m && m.status !== 'active';
-    mount(box, h('section', { class: 'hello' }, h('h2', {}, 'Hello, ' + first()), h('p', {}, m ? m.unit_name : 'Welcome'), WF.rings({ class: 'rings' })),
+    mount(box, h('section', { class: 'greet' }, h('h2', {}, 'Hello, ' + first()), m ? h('p', {}, m.unit_name) : null),
       pending ? h('div', { class: 'alert warn' }, m.status === 'pending' ? 'Your membership is waiting for confirmation by your branch leader. You will start receiving announcements once it is confirmed.' : 'Your membership is currently ' + m.status + '. Please contact your branch leader.') : null,
-      h('section', { class: 'card-m' }, h('div', { class: 'row spread' }, h('h3', {}, 'Latest news'), h('a', { href: '#/news', class: 'small' }, 'See all')), feed.data.length ? feed.data.map(annItem) : empty('No news yet', 'Announcements for your branch will appear here.', null, 'megaphone')),
-      h('section', { class: 'card-m' }, h('div', { class: 'row spread' }, h('h3', {}, 'Coming up'), h('a', { href: '#/events', class: 'small' }, 'All events')), ev.data.length ? ev.data.map(evItem) : empty('No upcoming events', 'When an event is planned for you, it will show here.', null, 'calendar')));
+      h('section', { class: 'card-m' }, h('div', { class: 'sec-head' }, h('h3', {}, 'Latest news'), h('a', { href: '#/news' }, 'See all')), feed.data.length ? feed.data.map(annItem) : empty('No news yet', 'Announcements for your branch will appear here.', null, 'megaphone')),
+      h('section', { class: 'card-m' }, h('div', { class: 'sec-head' }, h('h3', {}, 'Upcoming events'), h('a', { href: '#/events' }, 'All events')), ev.data.length ? ev.data.map(evItem) : empty('No upcoming events', 'When an event is planned for you, it will show here.', null, 'calendar')));
   } });
 
   /* ---------------- news ---------------- */
@@ -150,7 +161,7 @@
     const av = h('span', { class: 'avatar', 'aria-hidden': 'true' }, c.name.split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase());
     if (c.photo_attachment_id) api.blobUrl('/attachments/' + c.photo_attachment_id).then((u) => av.replaceChildren(h('img', { src: u, alt: '', style: 'width:100%;height:100%;border-radius:50%;object-fit:cover' }))).catch(() => {});
     const qr = c.verify_url && c.status === 'active' ? h('div', { class: 'qr' }, QR.qr(c.verify_url, 128)) : null;
-    mount(box, h('section', { class: 'mcard', 'aria-label': 'Digital membership card' }, WF.rings({ class: 'rings' }), h('div', { class: 'org' }, 'World Federation of Methodist and Uniting Church Women'),
+    mount(box, h('section', { class: 'mcard', 'aria-label': 'Digital membership card' }, h('div', { class: 'org' }, 'World Federation of Methodist and Uniting Church Women'),
       h('div', { class: 'who' }, av, h('div', {}, h('div', { class: 'name' }, c.name), h('div', { class: 'num' }, c.membership_number), h('div', { class: 'small', style: 'opacity:.9' }, c.unit_name))),
       h('div', { class: 'foot' }, h('div', {}, h('span', { class: 'badge ' + (c.status === 'active' ? 'ok' : '') }, WF.cap(c.status)), c.joined_on ? h('div', { class: 'small', style: 'margin-top:8px;opacity:.85' }, 'Member since ' + WF.date(c.joined_on)) : null), qr)),
       c.status === 'active' ? h('p', { class: 'small muted' }, 'Show the QR code to confirm your membership. It reveals only your first name, surname initial, branch and status, never your contact or financial details.') : h('div', { class: 'alert warn' }, 'The QR code is available once your membership is active.'));
@@ -160,7 +171,7 @@
   route('/more', { title: 'More', async render(box) {
     const link = (href, label, ic, sub) => h('a', { class: 'item', href }, icon(ic, 24), h('div', {}, h('h4', {}, label), sub ? h('p', {}, sub) : null));
     mount(box, h('div', { class: 'card-m m-list' }, link('#/prayers', 'Prayer requests', 'heart', 'Share a request and pray for one another'), link('#/directory', 'Member directory', 'users', 'Find members who chose to be listed'), link('#/summaries', 'Financial summaries', 'coins', 'Totals published by your leaders'), link('#/documents', 'Documents', 'file', 'Constitution, policies, newsletters'), link('#/info', 'About the Federation', 'info', 'History, vision, mission and contacts'), link('#/leadership', 'Leadership', 'sitemap', 'Who leads at each level'), link('#/profile', 'My profile', 'user', 'Details, photo and password')),
-      h('button', { class: 'btn secondary block', onclick: signOut }, icon('logout', 18), 'Sign out'));
+      h('div', { class: 'signout-row' }, h('button', { class: 'btn secondary block', onclick: signOut }, icon('logout', 18), 'Sign out')));
   } });
   async function signOut() { try { await api.post('/auth/logout'); } catch (e) { /* ignore */ } api.store.set(null); S.me = null; location.hash = '#/login'; }
 
@@ -235,7 +246,7 @@
         h('div', { class: 'row spread' }, p.visibility === 'branch' && p.status === 'approved' ? count : h('span'),
           h('div', { class: 'row', style: 'gap:8px' },
             !mine && !p.is_mine ? prayBtn : null,
-            p.is_mine && p.status !== 'hidden' ? h('button', { class: 'btn ghost sm', onclick: (e) => busy(e.currentTarget, async () => { try { await api.post('/prayers/' + p.id + '/answered', { answered: !p.answered_at }); toast(p.answered_at ? 'Marked as still in need of prayer.' : 'Praise God! Marked as answered.'); load(); } catch (x) { toast(x.message, 'error'); } }) }, p.answered_at ? 'Not answered yet' : 'Mark answered') : null,
+            p.is_mine && p.status !== 'hidden' ? h('button', { class: 'btn ghost sm', onclick: (e) => busy(e.currentTarget, async () => { try { await api.post('/prayers/' + p.id + '/answered', { answered: !p.answered_at }); toast(p.answered_at ? 'Marked as not answered yet.' : 'Marked as answered.'); load(); } catch (x) { toast(x.message, 'error'); } }) }, p.answered_at ? 'Not answered yet' : 'Mark answered') : null,
             p.is_mine ? h('button', { class: 'btn ghost sm', onclick: () => confirmDialog({ title: 'Withdraw this request?', message: 'It will be removed for everyone.', confirmLabel: 'Withdraw', danger: true, onConfirm: async () => { await api.del('/prayers/' + p.id); toast('Request withdrawn.'); load(); } }) }, 'Withdraw') : null)));
       return el;
     }
@@ -277,12 +288,12 @@
     const photo = h('input', { type: 'file', accept: 'image/png,image/jpeg', class: 'sr-only', onchange: async (e) => { const fd = new FormData(); fd.append('photo', e.target.files[0]); try { S.me = (await api.upload('/me/photo', fd)).data; toast('Photo updated.'); render(); } catch (x) { toast(x.message, 'error'); } } });
     const dirBox = h('section', { class: 'card-m' }, h('h3', {}, 'Member directory'));
     api.get('/me/directory').then((r) => dirBox.append(directoryPrefs(r.data))).catch(() => dirBox.remove());
-    const cur = input({ type: 'password', autocomplete: 'current-password' }), nw = input({ type: 'password', autocomplete: 'new-password' });
+    const cur = WF.password({ autocomplete: 'current-password' }), nw = WF.password({ autocomplete: 'new-password' });
     const pw = h('form', { onsubmit: (e) => e.preventDefault() }, named('current_password', field('Current password', cur)), named('password', field('New password', nw, { hint: 'At least 8 characters, with letters and numbers.' })),
       h('button', { class: 'btn secondary', onclick: (e) => busy(e.currentTarget, async () => { try { await api.post('/me/password', { current_password: cur.value, password: nw.value }); toast('Password changed. Other devices were signed out.'); cur.value = nw.value = ''; } catch (x) { showErr(pw, x); } }) }, 'Change password'));
     mount(box, h('section', { class: 'card-m' }, h('div', { class: 'row' }, h('div', {}, h('b', {}, m.membership_number), h('div', { class: 'small muted' }, m.unit_name + ' · ' + WF.cap(m.status))), h('label', { class: 'btn secondary sm', style: 'margin-left:auto;cursor:pointer' }, 'Change photo', photo))),
       h('section', { class: 'card-m' }, h('h3', {}, 'Your details'), pf), dirBox, h('section', { class: 'card-m' }, h('h3', {}, 'Password'), pw),
-      h('button', { class: 'btn secondary block', onclick: signOut }, icon('logout', 18), 'Sign out'));
+      h('div', { class: 'signout-row' }, h('button', { class: 'btn secondary block', onclick: signOut }, icon('logout', 18), 'Sign out')));
   } });
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(() => { /* optional */ });

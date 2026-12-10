@@ -50,23 +50,29 @@
     return units.length ? units.slice(0, 2).join(', ') + (units.length > 2 ? ' +' + (units.length - 2) : '') : '';
   }
 
+  const roleName = () => A.me.roles.filter((r) => r.role !== 'member').map((r) => r.role_name)[0] || 'Administrator';
+  function accountMenu() {
+    const ini = A.me.full_name.split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
+    return WF.menu([h('span', { class: 'avatar', 'aria-hidden': 'true', style: 'width:28px;height:28px;font-size:.72rem' }, ini), h('span', { class: 'long' }, A.me.full_name.split(' ')[0])], 'Account menu',
+      h('div', { class: 'who' }, h('b', {}, A.me.full_name), h('span', { class: 'muted' }, A.me.email), h('div', { class: 'small muted' }, roleName())),
+      [['My account', 'user', '#/account'], ['Sign out', 'logout', signOut, 'signout']]);
+  }
   function shell(content, title, currentHash) {
     const side = h('aside', { class: 'rail', id: 'rail', 'aria-label': 'Main navigation' },
       WF.brandMark('Administration'),
       h('nav', {}, NAV.filter((n) => A.can(n[3])).map((n) => h('a', { class: 'nav', href: n[0], 'aria-current': currentHash.startsWith(n[0]) ? 'page' : null, onclick: closeRail },
         icon(n[2]), n[1], n[0] === '#/finance' && A.pending ? h('span', { class: 'count', 'aria-label': A.pending + ' awaiting approval' }, A.pending) : null,
         n[0] === '#/prayers' && A.prayersPending ? h('span', { class: 'count', 'aria-label': A.prayersPending + ' awaiting review' }, A.prayersPending) : null))),
-      h('div', { class: 'me' }, h('div', {}, h('b', {}, A.me.full_name)), h('div', { class: 'small', style: 'opacity:.8' }, A.me.roles.filter((r) => r.role !== 'member').map((r) => r.role_name)[0] || 'Administrator'),
-        h('div', { class: 'row', style: 'margin-top:10px' },
-          h('a', { class: 'btn sm', href: '#/account', style: 'background:transparent;border:1px solid rgba(255,255,255,.35)' }, icon('user', 16), 'Account'),
-          h('button', { class: 'btn sm', style: 'background:transparent;border:1px solid rgba(255,255,255,.35)', onclick: signOut }, icon('logout', 16), 'Sign out'))));
+      h('div', { class: 'me' }, h('div', { class: 'who' }, h('b', {}, A.me.full_name), h('span', { class: 'muted' }, roleName())),
+        h('a', { href: '#/account', onclick: closeRail }, icon('user', 18), 'My account'),
+        h('button', { type: 'button', class: 'signout', onclick: signOut }, icon('logout', 18), 'Sign out')));
     function closeRail() { side.classList.remove('open'); const s = document.querySelector('.scrim'); s && s.remove(); }
     const openRail = () => { side.classList.add('open'); document.body.appendChild(h('div', { class: 'scrim', onclick: closeRail })); };
     const scope = scopeLabel();
     mount(root, h('div', { class: 'shell' }, side,
       h('div', { class: 'main' },
         h('header', { class: 'topbar' }, h('button', { class: 'icon-btn menu-btn', 'aria-label': 'Open menu', onclick: openRail }, icon('menu')), h('h1', {}, title), h('span', { class: 'grow' }),
-          scope ? h('span', { class: 'scope', title: 'The part of the organisation you administer' }, icon('sitemap', 16), h('span', { class: 'long' }, 'Your scope: '), scope) : null),
+          scope ? h('span', { class: 'scope', title: 'The part of the organisation you administer' }, icon('sitemap', 16), h('span', { class: 'long' }, 'Scope: '), scope) : null, accountMenu()),
         h('main', { class: 'content', id: 'content', tabindex: '-1' }, content))));
   }
 
@@ -75,7 +81,7 @@
   /* ---------------- sign in ---------------- */
   function loginView(msg) {
     const email = input({ type: 'email', autocomplete: 'username', required: true, name: 'email' });
-    const pw = input({ type: 'password', autocomplete: 'current-password', required: true, name: 'password' });
+    const pw = WF.password({ autocomplete: 'current-password', required: true, name: 'password' });
     const err = h('div', { role: 'alert' }, msg ? h('div', { class: 'alert error' }, msg) : null);
     const form = h('form', { novalidate: true, onsubmit: async (e) => {
       e.preventDefault(); const btn = form.querySelector('button[type=submit]'); err.replaceChildren();
@@ -88,10 +94,10 @@
     } },
     err, WF.field('Email', email), WF.field('Password', pw),
     h('button', { class: 'btn block', type: 'submit' }, 'Sign in'),
-    h('p', { style: 'margin-top:16px' }, h('button', { type: 'button', class: 'btn ghost sm', onclick: forgot }, 'Forgot your password?')));
+    h('div', { class: 'auth-foot' }, h('button', { type: 'button', class: 'btn ghost sm', onclick: forgot }, 'Forgot your password?')));
     mount(root, h('main', { class: 'auth', id: 'content', tabindex: '-1' },
-      h('section', { class: 'auth-side' }, WF.brandMark(), h('div', {}, h('h1', {}, 'Administration for a fellowship that spans nations'), h('p', {}, 'Manage members, announcements, events and the financial records of your part of the Federation.')), h('p', { class: 'small' }, 'Members sign in through the member app.'), WF.rings({ class: 'rings' })),
-      h('section', { class: 'auth-main' }, h('div', { class: 'auth-card' }, h('h2', {}, 'Sign in'), form))));
+      h('div', { class: 'auth-card' }, WF.brandMark('Administration'), h('h1', {}, 'Sign in'), h('p', { class: 'lead' }, 'For leaders, treasurers and administrators.'), form),
+      h('p', { class: 'auth-foot' }, 'Members: use the ', h('a', { href: '/app/' }, 'member app'), '.')));
     email.focus();
   }
   function forgot() {
@@ -100,10 +106,11 @@
       actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Close'), h('button', { class: 'btn', onclick: async (e) => { await busy(e.currentTarget, async () => { try { await api.post('/auth/forgot-password', { email: email.value }); out.replaceChildren(h('div', { class: 'alert ok' }, 'If an account exists for that email, a reset link has been sent.')); } catch (ex) { out.replaceChildren(h('div', { class: 'alert error' }, ex.message)); } }); } }, 'Send reset link')] });
   }
   function mustChange() {
-    const cur = input({ type: 'password', autocomplete: 'current-password' }), nw = input({ type: 'password', autocomplete: 'new-password' });
+    const cur = WF.password({ autocomplete: 'current-password' }), nw = WF.password({ autocomplete: 'new-password' });
     const f1 = WF.field('Temporary password', cur), f2 = WF.field('New password', nw, { hint: 'At least 8 characters, with letters and numbers.' }); f1.dataset.name = 'current_password'; f2.dataset.name = 'password';
-    const form = h('form', { onsubmit: async (e) => { e.preventDefault(); await busy(form.querySelector('button'), async () => { try { await api.post('/me/password', { current_password: cur.value, password: nw.value }); toast('Password changed.'); boot(); } catch (ex) { A.formErrors(form, ex); } }); } }, h('p', {}, 'Your account uses a temporary password. Choose a new one to continue.'), f1, f2, h('button', { class: 'btn block', type: 'submit' }, 'Save new password'));
-    mount(root, h('main', { class: 'auth', id: 'content', tabindex: '-1' }, h('section', { class: 'auth-side' }, WF.brandMark(), h('h1', {}, 'One more step'), WF.rings({ class: 'rings' })), h('section', { class: 'auth-main' }, h('div', { class: 'auth-card' }, h('h2', {}, 'Choose a new password'), form))));
+    const form = h('form', { onsubmit: async (e) => { e.preventDefault(); await busy(form.querySelector('button'), async () => { try { await api.post('/me/password', { current_password: cur.value, password: nw.value }); toast('Password changed.'); boot(); } catch (ex) { A.formErrors(form, ex); } }); } }, f1, f2, h('button', { class: 'btn block', type: 'submit' }, 'Save new password'));
+    mount(root, h('main', { class: 'auth', id: 'content', tabindex: '-1' }, h('div', { class: 'auth-card' }, WF.brandMark('Administration'), h('h1', {}, 'Choose a new password'), h('p', { class: 'lead' }, 'Your account uses a temporary password. Set your own to continue.'), form,
+      h('div', { class: 'auth-foot' }, h('button', { type: 'button', class: 'btn ghost sm', onclick: signOut }, 'Sign out')))));
   }
 
   /* ---------------- router ---------------- */

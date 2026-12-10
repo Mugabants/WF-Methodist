@@ -130,7 +130,7 @@
   /* ---------------- own account ---------------- */
   A.route('/account', { title: 'My account', async render(box) {
     const me = (await api.get('/me')).data;
-    const cur = input({ type: 'password', autocomplete: 'current-password' }), nw = input({ type: 'password', autocomplete: 'new-password' });
+    const cur = WF.password({ autocomplete: 'current-password' }), nw = WF.password({ autocomplete: 'new-password' });
     const pf = h('form', { onsubmit: (e) => e.preventDefault() }, named('current_password', field('Current password', cur)), named('password', field('New password', nw, { hint: 'At least 8 characters, with letters and numbers.' })), h('button', { class: 'btn', style: 'margin-top:12px', onclick: (e) => busy(e.currentTarget, async () => { try { await api.post('/me/password', { current_password: cur.value, password: nw.value }); toast('Password changed. Other devices were signed out.'); cur.value = nw.value = ''; load(); } catch (x) { A.formErrors(pf, x); } }) }, 'Change password'));
     const sess = h('div', { class: 'panel-body flush' });
     async function load() {
