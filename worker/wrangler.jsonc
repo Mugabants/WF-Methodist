@@ -21,8 +21,12 @@
   "triggers": { "crons": ["0 4 * * *"] },
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   "observability": { "enabled": true },
+  "workers_dev": true,
+  // Preview versions would share the live Durable Object database, so keep them off.
+  "preview_urls": false,
   "vars": {
     "APP_ENV": "production",
+    "APP_URL": "https://wf-methodist.wfmethodist.workers.dev",
     "APP_TIMEZONE": "Africa/Harare",
     "APP_CURRENCY": "USD",
     "RATE_LIMIT_PER_MIN": "600",
