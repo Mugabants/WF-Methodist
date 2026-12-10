@@ -9,3 +9,5 @@ node_modules/
 .claude/
 *.sqlite
 *.sqlite-*
+# PHP entry point for local use only; on Vercel the API runs from api/index.php
+public/index.php

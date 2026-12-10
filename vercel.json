@@ -4,9 +4,9 @@
   "outputDirectory": "public",
   "functions": {
     "api/index.php": {
-      "runtime": "vercel-php@0.7.3",
+      "runtime": "vercel-php@0.7.4",
       "maxDuration": 30,
-      "includeFiles": "{src/**,public/index.php,database/**}"
+      "includeFiles": "{src/**,database/**}"
     }
   },
   "rewrites": [

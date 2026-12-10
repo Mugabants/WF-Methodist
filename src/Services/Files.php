@@ -233,10 +233,16 @@ final class Files
         ]);
     }
 
-    /** Profile photos are decoded and re-encoded (strips metadata and any embedded payload). */
+    /**
+     * Profile photos are decoded and re-encoded (strips metadata and any embedded payload). Where PHP has no gd
+     * extension (Vercel's PHP runtime, for one) the original is kept with its metadata removed instead.
+     */
     public static function storePhoto(array $file, string $ownerType, ?int $ownerId, ?int $userId): int
     {
-        [, , , $name, $tmp] = self::validate($file, self::IMAGES, 4 * 1048576);
+        [$ext, , , $name, $tmp] = self::validate($file, self::IMAGES, 4 * 1048576);
+        if (!function_exists('imagecreatefromstring')) {
+            return self::storePhotoWithoutGd($tmp, $ext, $name, $ownerType, $ownerId, $userId);
+        }
         $img = @imagecreatefromstring((string) file_get_contents($tmp));
         if (!$img) {
             throw new ApiException(422, 'The image file is corrupted.');
@@ -268,6 +274,90 @@ final class Files
             'uploaded_by' => $userId,
             'created_at' => Db::now(),
         ]);
+    }
+
+    private static function storePhotoWithoutGd(string $tmp, string $ext, string $name, string $ownerType, ?int $ownerId, ?int $userId): int
+    {
+        $png = $ext === 'png';
+        $clean = self::stripImageMetadata((string) file_get_contents($tmp), $png ? 'png' : 'jpeg');
+        if ($clean === null) {
+            throw new ApiException(422, 'The image file is corrupted.');
+        }
+        $mime = $png ? 'image/png' : 'image/jpeg';
+        $disk = bin2hex(random_bytes(16)) . ($png ? '.png' : '.jpg');
+        $dest = (string) tempnam(sys_get_temp_dir(), 'wfp');
+        file_put_contents($dest, $clean);
+        try {
+            self::put($dest, $disk, $mime);
+        } finally {
+            @unlink($dest);
+        }
+        return Db::insert('attachments', [
+            'owner_type' => $ownerType,
+            'owner_id' => $ownerId,
+            'original_name' => $png ? 'photo.png' : 'photo.jpg',
+            'disk_name' => $disk,
+            'mime' => $mime,
+            'size' => strlen($clean),
+            'sha256' => hash('sha256', $clean),
+            'uploaded_by' => $userId,
+            'created_at' => Db::now(),
+        ]);
+    }
+
+    /**
+     * Remove metadata from a JPEG (APP1-APP15 segments: EXIF, GPS, XMP, and comments) or PNG (text, EXIF and time
+     * chunks), keeping the picture itself untouched. Returns null if the file is not a well-formed image.
+     */
+    public static function stripImageMetadata(string $bytes, string $type): ?string
+    {
+        $n = strlen($bytes);
+        if ($type === 'png') {
+            if (substr($bytes, 0, 8) !== "\x89PNG\r\n\x1a\n") {
+                return null;
+            }
+            $out = substr($bytes, 0, 8);
+            for ($o = 8; $o + 12 <= $n;) {
+                $len = unpack('N', substr($bytes, $o, 4))[1];
+                $chunk = substr($bytes, $o + 4, 4);
+                if ($o + 12 + $len > $n) {
+                    return null;
+                }
+                if (!in_array($chunk, ['tEXt', 'zTXt', 'iTXt', 'eXIf', 'tIME'], true)) {
+                    $out .= substr($bytes, $o, 12 + $len);
+                }
+                $o += 12 + $len;
+                if ($chunk === 'IEND') {
+                    return $out;
+                }
+            }
+            return null;
+        }
+        if (substr($bytes, 0, 2) !== "\xFF\xD8") {
+            return null;
+        }
+        $out = "\xFF\xD8";
+        for ($o = 2; $o + 4 <= $n;) {
+            if ($bytes[$o] !== "\xFF") {
+                return null;
+            }
+            $m = ord($bytes[$o + 1]);
+            if ($m === 0xD9) {
+                return $out . "\xFF\xD9";
+            }
+            $len = unpack('n', substr($bytes, $o + 2, 2))[1];
+            if ($len < 2 || $o + 2 + $len > $n) {
+                return null;
+            }
+            if ($m === 0xDA) {
+                return $out . substr($bytes, $o); // start of scan: the image data follows, copy the rest as is
+            }
+            if (!(($m >= 0xE1 && $m <= 0xEF) || $m === 0xFE)) {
+                $out .= substr($bytes, $o, 2 + $len);
+            }
+            $o += 2 + $len;
+        }
+        return null;
     }
 
     public static function cleanName(string $n): string

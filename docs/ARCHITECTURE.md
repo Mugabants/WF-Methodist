@@ -15,7 +15,8 @@ It runs on **PHP 8.3+** with **SQLite** (single server) or **Postgres** (Supabas
 ```
 bin/console.php          CLI: migrate, create-admin, seed-dev, send-reminders, mail-test
 database/*.sql           Migrations, applied in file-name order (schema.sql, then schema_002_*.sql, ...)
-public/index.php         Front controller: /api/* → Kernel, everything else → static files with CSP headers
+src/front.php            Front controller: /api/* → Kernel, everything else → static files with CSP headers
+public/index.php         One-line entry for local/classic hosting (api/index.php on Vercel)
 public/app/              Member PWA shell (index.html, manifest, service worker)
 public/admin/            Admin shell
 public/assets/js/        core.js (shared), app.js (member), admin*.js (admin modules)

@@ -1014,6 +1014,21 @@ check('files of other news cannot be fetched through a public item', $s === 404)
 check('approver can publish a submission as public', $s === 200 && in_array('Bake sale', array_column($j2['data'], 'title'), true));
 
 /* ====================================================================== */
+section('Photo metadata stripping (servers without gd)');
+$im = imagecreatetruecolor(4, 4); ob_start(); imagejpeg($im); $jpg = ob_get_clean(); ob_start(); imagepng($im); $png = ob_get_clean();
+$exif = "\xFF\xE1" . pack('n', 2 + 18) . "Exif\0\0GPS-SECRET-1";
+$jpgDirty = substr($jpg, 0, 2) . $exif . "\xFF\xFE" . pack('n', 2 + 7) . 'COMMENT' . substr($jpg, 2);
+$cleanJ = App\Services\Files::stripImageMetadata($jpgDirty, 'jpeg');
+check('JPEG: EXIF/GPS and comments removed', $cleanJ !== null && !str_contains($cleanJ, 'GPS-SECRET') && !str_contains($cleanJ, 'COMMENT'));
+check('JPEG: the picture still decodes', $cleanJ !== null && @imagecreatefromstring($cleanJ) !== false);
+$txt = 'tEXt' . "Comment\0GPS-SECRET-2"; $chunk = pack('N', strlen($txt) - 4) . $txt . pack('N', crc32($txt));
+$pngDirty = substr($png, 0, 33) . $chunk . substr($png, 33);
+$cleanP = App\Services\Files::stripImageMetadata($pngDirty, 'png');
+check('PNG: text chunks removed', $cleanP !== null && !str_contains($cleanP, 'GPS-SECRET'));
+check('PNG: the picture still decodes', $cleanP !== null && @imagecreatefromstring($cleanP) !== false);
+check('a broken file is rejected', App\Services\Files::stripImageMetadata('not an image', 'jpeg') === null && App\Services\Files::stripImageMetadata("\x89PNG\r\n\x1a\nxx", 'png') === null);
+
+/* ====================================================================== */
 section('Role descriptions');
 [$s, $j] = api('GET', '/admin/roles', [], $branch());
 $desc = array_column($j['data'] ?? [], 'description', 'slug');
