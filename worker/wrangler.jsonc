@@ -1,0 +1,33 @@
+{
+  // Cloudflare deployment of the WFMUCW app (free plan friendly).
+  // Static pages come from ../public; /api/* is handled by the Worker, which forwards to one Durable Object
+  // that owns the SQLite database (real transactions, unlike D1). Uploaded files live in R2.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "wf-methodist",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "../public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"],
+    "not_found_handling": "none"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "APP", "class_name": "AppStore" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AppStore"] }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "wf-methodist-files" }],
+  "triggers": { "crons": ["0 4 * * *"] },
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
+  "observability": { "enabled": true },
+  "vars": {
+    "APP_ENV": "production",
+    "APP_TIMEZONE": "Africa/Harare",
+    "APP_CURRENCY": "USD",
+    "RATE_LIMIT_PER_MIN": "600",
+    "MAIL_DRIVER": "log",
+    "PUSH_DRIVER": "log",
+    "UPLOAD_MAX_MB": "10"
+  }
+}

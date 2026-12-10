@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 $tmp = sys_get_temp_dir() . '/wfmucw-test-' . getmypid();
 @mkdir($tmp, 0777, true);
+// TEST_WORKER_URL=http://127.0.0.1:8787 runs the same checks against the Cloudflare Worker (worker/) over HTTP.
+$workerUrl = getenv('TEST_WORKER_URL') ?: '';
 putenv('APP_ENV=testing');
 putenv("APP_DB=$tmp/test.sqlite");
 putenv("APP_UPLOAD_DIR=$tmp/uploads");
@@ -18,19 +20,38 @@ $testPg = getenv('TEST_DATABASE_URL') ?: '';
 putenv('DATABASE_URL=' . $testPg);
 putenv('STORAGE_DRIVER=local');
 
-require __DIR__ . '/../src/bootstrap.php';
+if ($workerUrl !== '') {
+    require __DIR__ . '/worker_shim.php';
+} else {
+    require __DIR__ . '/../src/bootstrap.php';
+}
 
 use App\Core\{Db, Kernel, Request};
 use App\Services\Setup;
 
-if ($testPg !== '') {
-    Db::pdo()->exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-    echo "Running against Postgres (TEST_DATABASE_URL)\n";
+if ($workerUrl !== '') {
+    echo "Running against the Cloudflare Worker at $workerUrl\n";
+    App\Core\workerPost('reset');
+    App\Core\workerPost('env', ['RATE_LIMIT_PER_MIN' => '1000000', 'APP_CURRENCY' => 'USD']);
+} else {
+    if ($testPg !== '') {
+        Db::pdo()->exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+        echo "Running against Postgres (TEST_DATABASE_URL)\n";
+    }
+    Setup::migrate();
+    Setup::seedSystem();
+    Setup::seedDev();
 }
 
-Setup::migrate();
-Setup::seedSystem();
-Setup::seedDev();
+/** putenv() that also reaches the Worker in worker mode. "KEY=value" sets, "KEY" unsets. */
+function tenv(string $kv): void
+{
+    putenv($kv);
+    if (getenv('TEST_WORKER_URL')) {
+        [$k, $v] = str_contains($kv, '=') ? explode('=', $kv, 2) : [$kv, null];
+        App\Core\workerPost('env', [$k => $v]);
+    }
+}
 
 $passed = 0;
 $failed = 0;
@@ -39,6 +60,9 @@ $tokens = [];
 
 function api(string $method, string $path, array $body = [], ?string $token = null, array $query = [], array $files = [], string $ip = '10.0.0.1'): array
 {
+    if (getenv('TEST_WORKER_URL')) {
+        return workerApi($method, $path, $body, $token, $query, $files, $ip);
+    }
     $h = $token ? ['Authorization' => "Bearer $token"] : [];
     $r = Request::make($method, '/api/v1' . $path, $body, $h, $query, $files);
     $r->ip = $ip;
@@ -144,7 +168,7 @@ check('unknown email gives the same generic message', $s === 401 && $j['error'][
 [$s, $j] = api('POST', '/auth/login', ['email' => 'not-an-email', 'password' => 'x']);
 check('login validates email format (422)', $s === 422 && isset($j['error']['errors']['email']));
 $hash = Db::val("SELECT password_hash FROM users WHERE email = 'dev.branch@example.test'");
-check('passwords are stored hashed (argon2id/bcrypt)', str_starts_with($hash, '$argon2id$') || str_starts_with($hash, '$2y$'));
+check('passwords are stored hashed (argon2id/bcrypt, or PBKDF2 on the Worker)', str_starts_with($hash, '$argon2id$') || str_starts_with($hash, '$2y$') || ($workerUrl !== '' && str_starts_with($hash, 'pbkdf2_sha256$')));
 $tok = $branch();
 $stored = Db::val('SELECT COUNT(*) FROM api_tokens WHERE token_hash = ?', [$tok]);
 check('raw API token is not stored (only its hash)', (int) $stored === 0);
@@ -1060,6 +1084,7 @@ check('a non-ZIP file named .docx is rejected (422)', $s === 422);
 check('members can submit a Word document too', $s === 201);
 
 /* ====================================================================== */
+if ($workerUrl === '') {
 section('File storage on Supabase (fake Storage server)');
 $stDir = "$tmp/fake-storage";
 @mkdir($stDir, 0777, true);
@@ -1069,10 +1094,10 @@ $stProc = proc_open([PHP_BINARY, '-S', "127.0.0.1:$stPort", __DIR__ . '/fake_sto
 for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $stPort); $i++) {
     usleep(100000);
 }
-putenv('STORAGE_DRIVER=supabase');
-putenv("SUPABASE_URL=http://127.0.0.1:$stPort");
-putenv('SUPABASE_SERVICE_ROLE_KEY=service-key-test');
-putenv('SUPABASE_BUCKET=uploads');
+tenv('STORAGE_DRIVER=supabase');
+tenv("SUPABASE_URL=http://127.0.0.1:$stPort");
+tenv('SUPABASE_SERVICE_ROLE_KEY=service-key-test');
+tenv('SUPABASE_BUCKET=uploads');
 check('storage driver switches to Supabase', App\Services\Files::driver() === 'supabase');
 $pdfBody = "%PDF-1.4\n% storage test " . bin2hex(random_bytes(4)) . "\n%%EOF";
 [$s, $j] = api('POST', '/admin/documents', ['title' => 'Stored remotely', 'category_id' => (string) $docCat, 'org_unit_id' => (string) $bg, 'is_public' => '1'], $branch(), [], ['file' => mkFile($pdfBody, 'remote.pdf')]);
@@ -1085,32 +1110,48 @@ check('stored bytes and content type are intact', @file_get_contents("$stDir/upl
 check('download fetches the file back from the bucket', $s === 200 && $res->file && file_get_contents($res->file) === $pdfBody);
 [$s] = api('DELETE', "/admin/documents/$remoteDoc", [], $branch());
 check('deleting the document removes it from the bucket', $s === 200 && !is_file("$stDir/uploads__$remoteDisk"));
-putenv('SUPABASE_SERVICE_ROLE_KEY=wrong-key');
+tenv('SUPABASE_SERVICE_ROLE_KEY=wrong-key');
 $before = (int) Db::val('SELECT COUNT(*) FROM attachments');
 [$s, $j] = api('POST', '/admin/documents', ['title' => 'Rejected', 'category_id' => (string) $docCat, 'org_unit_id' => (string) $bg], $branch(), [], ['file' => mkFile($pdfBody, 'x.pdf')]);
 check('a storage failure is reported and leaves no half-saved record', $s === 502 && (int) Db::val('SELECT COUNT(*) FROM attachments') === $before);
-putenv('UPLOAD_MAX_MB=0.00001');
-putenv('SUPABASE_SERVICE_ROLE_KEY=service-key-test');
+tenv('UPLOAD_MAX_MB=0.00001');
+tenv('SUPABASE_SERVICE_ROLE_KEY=service-key-test');
 [$s, $j] = api('POST', '/admin/documents', ['title' => 'Too big', 'category_id' => (string) $docCat, 'org_unit_id' => (string) $bg], $branch(), [], ['file' => mkFile($pdfBody, 'big.pdf')]);
 check('UPLOAD_MAX_MB caps upload size', $s === 422 && str_contains($j['error']['message'], 'larger than'));
 foreach (['STORAGE_DRIVER', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_BUCKET', 'UPLOAD_MAX_MB'] as $k) {
-    putenv($k);
+    tenv($k);
 }
-putenv('STORAGE_DRIVER=local');
+tenv('STORAGE_DRIVER=local');
 proc_terminate($stProc);
 proc_close($stProc);
+} else {
+section('File storage on R2');
+$pdfBody = "%PDF-1.4\n% storage test " . bin2hex(random_bytes(4)) . "\n%%EOF";
+[$s, $j] = api('POST', '/admin/documents', ['title' => 'Stored in R2', 'category_id' => (string) $docCat, 'org_unit_id' => (string) $bg, 'is_public' => '1'], $branch(), [], ['file' => mkFile($pdfBody, 'remote.pdf')]);
+$remoteDoc = $j['data']['id'] ?? 0;
+check('upload to R2 succeeds', $s === 201, json_encode($j));
+[$s, , $res] = api('GET', "/public/documents/$remoteDoc/file");
+check('download fetches the file back from R2', $s === 200 && $res->file && file_get_contents($res->file) === $pdfBody);
+[$s] = api('DELETE', "/admin/documents/$remoteDoc", [], $branch());
+[$s2] = api('GET', "/public/documents/$remoteDoc/file");
+check('deleting the document removes it', $s === 200 && $s2 === 404);
+tenv('UPLOAD_MAX_MB=0.00001');
+[$s, $j] = api('POST', '/admin/documents', ['title' => 'Too big', 'category_id' => (string) $docCat, 'org_unit_id' => (string) $bg], $branch(), [], ['file' => mkFile($pdfBody, 'big.pdf')]);
+check('UPLOAD_MAX_MB caps upload size', $s === 422 && str_contains($j['error']['message'] ?? '', 'larger than'), json_encode($j));
+tenv('UPLOAD_MAX_MB');
+}
 
 /* ====================================================================== */
 section('Scheduled jobs endpoint');
 [$s] = api('GET', '/cron/run');
 check('cron endpoint is hidden without the secret', $s === 404);
-putenv('CRON_SECRET=cron-test-secret');
+tenv('CRON_SECRET=cron-test-secret');
 [$s] = api('GET', '/cron/run');
 [$s2] = api('GET', '/cron/run', [], 'wrong-secret');
 check('cron endpoint rejects a missing or wrong secret', $s === 404 && $s2 === 404);
 [$s, $j] = api('GET', '/cron/run', [], 'cron-test-secret');
 check('cron endpoint runs the jobs with the secret', $s === 200 && isset($j['data']['reminders'], $j['data']['published']));
-putenv('CRON_SECRET');
+tenv('CRON_SECRET');
 
 /* ====================================================================== */
 section('Email delivery (SMTP driver)');
@@ -1123,12 +1164,12 @@ $runSmtp = function (array $env, string $mode = '') use ($tmp): array {
     $proc = proc_open([PHP_BINARY, __DIR__ . '/fake_smtp.php', (string) $port, $tr, $mode], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     fgets($pipes[1]);
     foreach ($env + ['MAIL_DRIVER' => 'smtp', 'MAIL_HOST' => '127.0.0.1', 'MAIL_PORT' => (string) $port, 'MAIL_ENCRYPTION' => 'none', 'MAIL_FROM' => 'no-reply@example.test'] as $k => $v) {
-        putenv("$k=$v");
+        tenv("$k=$v");
     }
     $ok = App\Core\Mailer::send('member@example.test', 'Reset your password', 'Hello');
     proc_close($proc);
     foreach (['MAIL_DRIVER', 'MAIL_HOST', 'MAIL_PORT', 'MAIL_ENCRYPTION', 'MAIL_FROM', 'MAIL_USERNAME', 'MAIL_PASSWORD'] as $k) {
-        putenv($k);
+        tenv($k);
     }
     return [$ok, is_file($tr) ? (string) file_get_contents($tr) : ''];
 };
@@ -1136,19 +1177,21 @@ $runSmtp = function (array $env, string $mode = '') use ($tmp): array {
 check('SMTP driver authenticates and delivers', $ok && str_contains($t, 'AUTH LOGIN') && str_contains($t, base64_encode('mailer')) && str_contains($t, 'RCPT TO:<member@example.test>') && str_contains($t, "QUIT"), $t);
 [$ok, $t] = $runSmtp([], 'fail-rcpt');
 check('rejected recipient returns false without throwing', $ok === false && !str_contains($t, 'DATA'));
-putenv('MAIL_DRIVER=smtp');
-putenv('MAIL_HOST=127.0.0.1');
-putenv('MAIL_PORT=1');
-putenv('MAIL_TIMEOUT=2');
+tenv('MAIL_DRIVER=smtp');
+tenv('MAIL_HOST=127.0.0.1');
+tenv('MAIL_PORT=1');
+tenv('MAIL_TIMEOUT=2');
 [$s] = api('POST', '/auth/forgot-password', ['email' => 'dev.member2@example.test']);
 foreach (['MAIL_DRIVER', 'MAIL_HOST', 'MAIL_PORT', 'MAIL_TIMEOUT'] as $k) {
-    putenv($k);
+    tenv($k);
 }
 check('mail server outage does not break or reveal "forgot password"', $s === 200);
 
 /* ====================================================================== */
 section('Input hardening');
-$r = Request::make('POST', '/api/v1/auth/login', [], ['content-type' => 'application/json']);
+if ($workerUrl === '') {
+    $r = Request::make('POST', '/api/v1/auth/login', [], ['content-type' => 'application/json']);
+}
 [$s] = api('GET', '/does-not-exist', [], $branch());
 check('unknown route returns 404 JSON', $s === 404);
 [$s] = api('DELETE', '/me', [], $branch());

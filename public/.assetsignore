@@ -1,0 +1,2 @@
+# Cloudflare Workers Static Assets: never publish PHP entry points.
+*.php

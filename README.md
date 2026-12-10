@@ -26,6 +26,7 @@ php -S localhost:8080 -t public public/index.php
 
 | Guide | |
 |---|---|
+| [Deploy on Cloudflare (free plan)](docs/DEPLOY_CLOUDFLARE.md) | Worker + Durable Object database + R2 files, secrets, first admin, CPU limit |
 | [Deploy on Vercel with Supabase](docs/DEPLOY_VERCEL_SUPABASE.md) | Supabase database and storage, Vercel project, environment variables, limits |
 | [Deployment guide](docs/DEPLOYMENT_GUIDE.md) | Local setup, production install, web server, cron, backups, upgrades, security checklist |
 | [User guide](docs/USER_GUIDE.md) | Member app and administration dashboard, screen by screen |
@@ -39,5 +40,7 @@ php -S localhost:8080 -t public public/index.php
 ```sh
 php tests/run.php        # backend: 318 checks, throwaway database
 ```
+
+Set `TEST_WORKER_URL=http://127.0.0.1:8787` to run the same checks against the Cloudflare Worker (`worker/`).
 
 Browser tests (Playwright) are in `tests/e2e/`.
