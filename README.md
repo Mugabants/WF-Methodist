@@ -27,6 +27,7 @@ php -S localhost:8080 -t public public/index.php
 | Guide | |
 |---|---|
 | [Deploy on Cloudflare (free plan)](docs/DEPLOY_CLOUDFLARE.md) | Worker + Durable Object database + R2 files, secrets, first admin, CPU limit |
+| [User manual](docs/USER_MANUAL.md) | Step-by-step guide with screenshots for members, leaders, treasurers and the Super Administrator |
 | [Deploy on Vercel with Supabase](docs/DEPLOY_VERCEL_SUPABASE.md) | Supabase database and storage, Vercel project, environment variables, limits |
 | [Deployment guide](docs/DEPLOYMENT_GUIDE.md) | Local setup, production install, web server, cron, backups, upgrades, security checklist |
 | [User guide](docs/USER_GUIDE.md) | Member app and administration dashboard, screen by screen |
