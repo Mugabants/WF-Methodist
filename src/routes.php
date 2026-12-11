@@ -81,6 +81,7 @@ return function (Router $r): void {
     $r->add('POST', '/admin/units', [OrgController::class, 'createUnit']);
     $r->add('PATCH', '/admin/units/{id}', [OrgController::class, 'updateUnit']);
     $r->add('POST', '/admin/units/{id}/move', [OrgController::class, 'moveUnit']);
+    $r->add('DELETE', '/admin/units/{id}', [OrgController::class, 'deleteUnit']);
     $r->add('PUT', '/admin/info/{key}', [OrgController::class, 'updateInfo'], ['perm' => 'info.manage']);
 
     // Admin: users and roles

@@ -67,10 +67,10 @@
         h('p', { class: 'small muted', style: 'text-align:center;margin:8px auto 0' }, 'See public news, events and documents, and sign up for events.'));
     } else if (kind === 'register') {
       let units = []; try { units = (await api.get('/public/units')).data; } catch (e) { /* shown below */ }
-      const f = { first_name: input({ autocomplete: 'given-name' }), last_name: input({ autocomplete: 'family-name' }), email: input({ type: 'email', autocomplete: 'email' }), phone: input({ type: 'tel', autocomplete: 'tel' }), password: WF.password({ autocomplete: 'new-password' }), unit: select([['', 'Choose your branch'], ...units.map((u) => [u.id, u.name + (u.parent_name ? ' (' + u.parent_name + ')' : '')])], '') };
-      body = h('form', { novalidate: true, onsubmit: async (e) => { e.preventDefault(); err.replaceChildren(); const fm = e.currentTarget; await busy(fm.querySelector('button[type=submit]'), async () => { try { const r = await api.post('/auth/register', { first_name: f.first_name.value, last_name: f.last_name.value, email: f.email.value, phone: f.phone.value || null, password: f.password.value, unit_id: Number(f.unit.value) || 0, client: 'mobile' }); api.store.set(r.data.token); S.me = r.data.user; toast('Welcome! Your branch leader will confirm your membership.'); location.hash = '#/home'; } catch (x) { showErr(fm, x); } }); } },
-        err, !units.length ? h('div', { class: 'alert warn' }, 'No branches are available yet. Please ask your leader to add your branch.') : null,
-        named('first_name', field('First name', f.first_name)), named('last_name', field('Last name', f.last_name)), named('email', field('Email', f.email)), named('phone', field('Phone (optional)', f.phone)), named('unit_id', field('Branch', f.unit)),
+      const f = { first_name: input({ autocomplete: 'given-name' }), last_name: input({ autocomplete: 'family-name' }), email: input({ type: 'email', autocomplete: 'email' }), phone: input({ type: 'tel', autocomplete: 'tel' }), password: WF.password({ autocomplete: 'new-password' }), unit: select([['', 'I am not sure yet'], ...units.map((u) => [u.id, u.name + (u.parent_name ? ' (' + u.parent_name + ')' : '')])], '') };
+      body = h('form', { novalidate: true, onsubmit: async (e) => { e.preventDefault(); err.replaceChildren(); const fm = e.currentTarget; await busy(fm.querySelector('button[type=submit]'), async () => { try { const r = await api.post('/auth/register', { first_name: f.first_name.value, last_name: f.last_name.value, email: f.email.value, phone: f.phone.value || null, password: f.password.value, unit_id: Number(f.unit.value) || null, client: 'mobile' }); api.store.set(r.data.token); S.me = r.data.user; toast(f.unit.value ? 'Welcome! Your section leader will confirm your membership.' : 'Welcome! An administrator will add you to your section and confirm your membership.'); location.hash = '#/home'; } catch (x) { showErr(fm, x); } }); } },
+        err, !units.length ? h('div', { class: 'alert warn' }, 'No sections are available yet. Please ask your leader to add your section.') : null,
+        named('first_name', field('First name', f.first_name)), named('last_name', field('Last name', f.last_name)), named('email', field('Email', f.email)), named('phone', field('Phone (optional)', f.phone)), named('unit_id', field('Section (optional)', f.unit, { hint: 'Leave this if you are not sure. An administrator can add you to your section later.' })),
         named('password', field('Password', f.password, { hint: 'At least 8 characters, with letters and numbers.' })), h('button', { class: 'btn block', type: 'submit' }, 'Create account'), h('div', { class: 'auth-foot' }, h('p', {}, 'Already registered? ', h('a', { href: '#/login' }, 'Sign in'))));
     } else if (kind === 'forgot') {
       const email = input({ type: 'email', autocomplete: 'username' });
@@ -81,7 +81,7 @@
       body = h('form', { onsubmit: async (e) => { e.preventDefault(); const fm = e.currentTarget; await busy(fm.querySelector('button'), async () => { try { await api.post('/auth/reset-password', { token, password: pw.value }); toast('Password updated. Please sign in.'); location.hash = '#/login'; } catch (x) { if (x.status === 422 && !x.errors.password) err.replaceChildren(h('div', { class: 'alert error' }, x.message)); else showErr(fm, x); } }); } },
         err, named('password', field('New password', pw, { hint: 'At least 8 characters, with letters and numbers.' })), h('button', { class: 'btn block', type: 'submit' }, 'Save new password'));
     }
-    const titles = { login: ['Sign in', 'Member app'], register: ['Create an account', 'A leader at your branch confirms new memberships.'], forgot: ['Reset your password', 'We will email you a link to choose a new one.'], reset: ['Choose a new password', ''] };
+    const titles = { login: ['Sign in', 'Member app'], register: ['Create an account', 'A leader at your section confirms new memberships.'], forgot: ['Reset your password', 'We will email you a link to choose a new one.'], reset: ['Choose a new password', ''] };
     document.title = titles[kind][0] + ' · WFMUCW';
     authPage(titles[kind][0], titles[kind][1], body);
   }
@@ -104,7 +104,7 @@
       body = h('div', { class: 'vfy' }, h('div', { class: 'big' + (ok ? '' : ' bad') }, icon(ok ? 'check' : 'x', 32)), h('h2', {}, ok ? 'Valid member' : 'Membership not active'), h('p', { style: 'font-size:1.15rem;font-weight:600;margin:0 auto 4px' }, r.name), h('p', { class: 'muted', style: 'margin:0 auto' }, r.unit || r.unit_name), h('p', {}, badge(r.status)));
     } catch (e) { body = h('div', { class: 'vfy' }, h('div', { class: 'big bad' }, icon('x', 32)), h('h2', {}, 'Card not recognised'), h('p', { class: 'muted', style: 'margin:0 auto' }, 'This code is not a valid, current membership card.')); }
     document.title = 'Membership check · WFMUCW';
-    authPage('Membership check', 'Shows only first name, surname initial, branch and status.', body);
+    authPage('Membership check', 'Shows only first name, surname initial, section and status.', body);
   }
 
   /* ---------------- home ---------------- */
@@ -145,11 +145,11 @@
   /** Branch picker shared by the three lists. Everyone sees items addressed to the whole organisation. */
   async function branchPicker(onChange) {
     if (!G.units) { try { G.units = (await api.get('/public/units')).data; } catch (e) { G.units = []; } }
-    const sel = select([['', 'All branches'], ...G.units.map((u) => [u.id, u.name + (u.parent_name ? ' (' + u.parent_name + ')' : '')])], G.unit(), { 'aria-label': 'Branch' });
+    const sel = select([['', 'All sections'], ...G.units.map((u) => [u.id, u.name + (u.parent_name ? ' (' + u.parent_name + ')' : '')])], G.unit(), { 'aria-label': 'Section' });
     sel.addEventListener('change', () => { G.setUnit(sel.value); onChange(); });
-    return h('div', { class: 'field', style: 'margin:0 0 12px' }, h('label', {}, 'Your branch'), sel);
+    return h('div', { class: 'field', style: 'margin:0 0 12px' }, h('label', {}, 'Your section'), sel);
   }
-  const guestNote = () => h('p', { class: 'small muted', style: 'margin:4px 0 0' }, 'Showing items your branch has made public. ', h('a', { href: '#/login' }, 'Sign in'), ' to see everything for members.');
+  const guestNote = () => h('p', { class: 'small muted', style: 'margin:4px 0 0' }, 'Showing items your section has made public. ', h('a', { href: '#/login' }, 'Sign in'), ' to see everything for members.');
 
   guestRoute('/guest/news', { title: 'News', async render(box) {
     const list = h('div', { class: 'card-m' }), st = { page: 1 };
@@ -158,7 +158,7 @@
       try {
         const r = await api.get('/public/news', { unit_id: G.unit() || undefined, page: st.page });
         mount(list, r.data.length ? [r.data.map((a) => h('a', { class: 'item', href: '#/guest/news/' + a.id }, h('div', {}, h('h4', {}, a.priority === 'urgent' ? h('span', { class: 'badge bad', style: 'margin-right:6px' }, 'Urgent') : null, a.title), h('p', {}, a.body), h('div', { class: 'small muted', style: 'margin-top:4px' }, (a.audience || '') + ' · ' + WF.ago(a.published_at))))), pager(r.meta, (p) => { st.page = p; load(); })]
-          : empty('No public news', 'Nothing has been shared publicly for this branch yet.', null, 'megaphone'));
+          : empty('No public news', 'Nothing has been shared publicly for this section yet.', null, 'megaphone'));
       } catch (e) { mount(list, errorBox(e, load)); }
     }
     mount(box, await branchPicker(() => { st.page = 1; load(); }), list, guestNote()); load();
@@ -180,7 +180,7 @@
         mount(list, r.length ? r.map((e) => h('a', { class: 'card-m item', href: '#/guest/events/' + e.id, style: 'display:flex;text-decoration:none;color:inherit' }, evDate(e.starts_at),
           h('div', { class: 'grow' }, h('h4', {}, e.title), h('p', {}, WF.dateTime(e.starts_at) + (e.location ? ' · ' + e.location : '')),
             h('div', { style: 'margin-top:4px' }, e.status === 'cancelled' ? h('span', { class: 'badge bad' }, 'Cancelled') : mine.has(String(e.id)) ? h('span', { class: 'badge ok' }, 'Signed up on this device') : e.places_left === 0 ? h('span', { class: 'badge warn' }, 'Full') : e.places_left !== null ? h('span', { class: 'small muted' }, e.places_left + ' places left') : null))))
-          : h('div', { class: 'card-m' }, empty('No public events', 'Nothing has been opened to the public for this branch yet.', null, 'calendar')));
+          : h('div', { class: 'card-m' }, empty('No public events', 'Nothing has been opened to the public for this section yet.', null, 'calendar')));
       } catch (e) { mount(list, errorBox(e, load)); }
     }
     mount(box, await branchPicker(load), list, guestNote()); load();
@@ -232,7 +232,7 @@
         const r = await api.get('/public/documents', { unit_id: G.unit() || undefined, page: st.page });
         mount(list, r.data.length ? [r.data.map((d) => h('a', { class: 'item', href: '/api/v1/public/documents/' + d.id + '/file', download: d.original_name }, h('span', { class: 'avatar', 'aria-hidden': 'true', style: 'border-radius:6px' }, icon('file', 18)),
           h('div', { class: 'grow' }, h('h4', {}, d.title), d.description ? h('p', {}, d.description) : null, h('div', { class: 'small muted', style: 'margin-top:4px' }, d.category + ' · ' + d.unit_name + ' · ' + WF.bytes(d.size))), icon('download', 18))), pager(r.meta, (p) => { st.page = p; load(); })]
-          : empty('No public documents', 'Nothing has been shared publicly for this branch yet.', null, 'file'));
+          : empty('No public documents', 'Nothing has been shared publicly for this section yet.', null, 'file'));
       } catch (e) { mount(list, errorBox(e, load)); }
     }
     mount(box, await branchPicker(() => { st.page = 1; load(); }), list, guestNote()); load();
@@ -254,16 +254,16 @@
       h('span', { class: 'badge ' + (card.status === 'active' ? 'ok' : '') }, WF.cap(card.status))) : null;
     const prayerPanel = prayers ? panel('Prayer requests', '#/prayers', 'Pray with others', prayers.length
       ? prayers.map((pr) => h('a', { class: 'item', href: '#/prayers' }, icon('heart', 20), h('div', { class: 'grow' }, h('p', { class: 'clamp2' }, pr.body), h('span', { class: 'small muted' }, (pr.author || 'Anonymous') + ' · ' + (pr.prayed_count === 1 ? '1 prayed' : pr.prayed_count + ' prayed')))))
-      : h('p', { class: 'small muted', style: 'margin:8px 0 4px' }, 'No requests yet. ', h('a', { href: '#/prayers' }, 'Share one'), ' and your branch can pray with you.')) : null;
+      : h('p', { class: 'small muted', style: 'margin:8px 0 4px' }, 'No requests yet. ', h('a', { href: '#/prayers' }, 'Share one'), ' and your section can pray with you.')) : null;
     const docPanel = docs && docs.length ? panel('Recent documents', '#/documents', 'All documents', docs.map((d) => h('a', { class: 'item', href: '#/documents' }, icon('file', 20), h('div', { class: 'grow' }, h('h4', {}, d.title), h('span', { class: 'small muted' }, d.category_name || WF.date(d.created_at)))))) : null;
     mount(box,
       h('section', { class: 'greet' }, h('h2', {}, 'Hello, ' + first()), m ? h('p', {}, m.unit_name) : null,
         nextReg ? h('p', { class: 'next-up' }, icon('calendar', 16), 'You are registered for ', h('a', { href: '#/events' }, nextReg.title), ' on ' + WF.date(nextReg.starts_at) + '.') : null),
-      pending ? h('div', { class: 'alert warn' }, m.status === 'pending' ? 'Your membership is waiting for confirmation by your branch leader. You will start receiving announcements once it is confirmed.' : 'Your membership is currently ' + m.status + '. Please contact your branch leader.') : null,
+      pending ? h('div', { class: 'alert warn' }, m.status === 'pending' ? 'Your membership is waiting for confirmation by your section leader. You will start receiving announcements once it is confirmed.' : 'Your membership is currently ' + m.status + '. Please contact your section leader.') : null,
       h('nav', { class: 'qa-row', 'aria-label': 'Quick actions' }, action('#/card', 'My card', 'card'), action('#/events', 'Events', 'calendar'), action('#/share', 'Share', 'plus'), action('#/prayers', 'Pray', 'heart')),
       h('div', { class: 'home-grid' },
         h('div', { class: 'home-col' },
-          panel('Latest news', '#/news', 'See all', feed.length ? feed.map(annItem) : empty('No news yet', 'Announcements for your branch will appear here.', null, 'megaphone')),
+          panel('Latest news', '#/news', 'See all', feed.length ? feed.map(annItem) : empty('No news yet', 'Announcements for your section will appear here.', null, 'megaphone')),
           panel('Upcoming events', '#/events', 'All events', events.length ? events.map(evItem) : empty('No upcoming events', 'When an event is planned for you, it will show here.', null, 'calendar'))),
         h('aside', { class: 'home-col', 'aria-label': 'For you' }, memberPanel, prayerPanel, docPanel)));
   } });
@@ -275,7 +275,7 @@
     async function load() {
       chips.replaceChildren(...[['', 'All'], ...CATS.map((c) => [c, WF.cap(c)])].map(([v, l]) => h('button', { class: 'chip', 'aria-pressed': String(st.category === v), onclick: () => { st.category = v; st.page = 1; load(); } }, l)));
       mount(list, skeleton(4));
-      try { const r = await api.get('/feed', st); mount(list, r.data.length ? [r.data.map(annItem), pager(r.meta, (p) => { st.page = p; load(); })] : empty('Nothing here', st.category ? 'No announcements in this category.' : 'Announcements for your branch will appear here.', null, 'megaphone')); } catch (e) { mount(list, errorBox(e, load)); }
+      try { const r = await api.get('/feed', st); mount(list, r.data.length ? [r.data.map(annItem), pager(r.meta, (p) => { st.page = p; load(); })] : empty('Nothing here', st.category ? 'No announcements in this category.' : 'Announcements for your section will appear here.', null, 'megaphone')); } catch (e) { mount(list, errorBox(e, load)); }
     }
     mount(box, h('div', { class: 'row spread' }, chips, shareBtn('news', 'Submit news')), list); load();
   } });
@@ -306,7 +306,7 @@
         mine.length ? mine.map((e) => h('div', { class: 'item' }, evDate(e.starts_at), h('div', { class: 'grow' }, h('h4', {}, e.title), h('span', { class: 'small muted' }, WF.time(e.starts_at) + (e.location ? ' · ' + e.location : '')))))
           : h('p', { class: 'small muted', style: 'margin:8px 0 4px' }, 'You have not registered for anything yet. Choose an event and press Register.')),
       h('section', { class: 'card-m' }, h('div', { class: 'sec-head' }, h('h3', {}, 'Past events')), h('p', { class: 'small muted', style: 'margin:6px 0 10px' }, 'See the events you registered for and attended.'), h('a', { class: 'btn secondary block', href: '#/events/history' }, 'My event history')),
-      h('section', { class: 'card-m' }, h('div', { class: 'sec-head' }, h('h3', {}, 'Planning something?')), h('p', { class: 'small muted', style: 'margin:6px 0 10px' }, 'Suggest an event for your branch. A leader checks it before it is published.'), shareBtn('event', 'Submit an event')));
+      h('section', { class: 'card-m' }, h('div', { class: 'sec-head' }, h('h3', {}, 'Planning something?')), h('p', { class: 'small muted', style: 'margin:6px 0 10px' }, 'Suggest an event for your section. A leader checks it before it is published.'), shareBtn('event', 'Submit an event')));
     mount(box, h('div', { class: 'home-grid' }, list, side));
   } });
   route('/events/history', { title: 'My events', back: '#/events', async render(box) {
@@ -324,7 +324,7 @@
     mount(box, h('section', { class: 'mcard', 'aria-label': 'Digital membership card' }, h('div', { class: 'org' }, 'World Federation of Methodist and Uniting Church Women'),
       h('div', { class: 'who' }, av, h('div', {}, h('div', { class: 'name' }, c.name), h('div', { class: 'num' }, c.membership_number), h('div', { class: 'small', style: 'opacity:.9' }, c.unit_name))),
       h('div', { class: 'foot' }, h('div', {}, h('span', { class: 'badge ' + (c.status === 'active' ? 'ok' : '') }, WF.cap(c.status)), c.joined_on ? h('div', { class: 'small', style: 'margin-top:8px;opacity:.85' }, 'Member since ' + WF.date(c.joined_on)) : null), qr)),
-      c.status === 'active' ? h('p', { class: 'small muted' }, 'Show the QR code to confirm your membership. It reveals only your first name, surname initial, branch and status, never your contact or financial details.') : h('div', { class: 'alert warn' }, 'The QR code is available once your membership is active.'));
+      c.status === 'active' ? h('p', { class: 'small muted' }, 'Show the QR code to confirm your membership. It reveals only your first name, surname initial, section and status, never your contact or financial details.') : h('div', { class: 'alert warn' }, 'The QR code is available once your membership is active.'));
   } });
 
   /* ---------------- more ---------------- */
@@ -332,8 +332,8 @@
     const link = (href, label, ic, sub) => h('a', { class: 'item', href }, icon(ic, 24), h('div', { class: 'grow' }, h('h4', {}, label), sub ? h('p', {}, sub) : null), h('span', { class: 'chev', 'aria-hidden': 'true' }, icon('chevron', 18)));
     const group = (title, ...links) => h('section', { class: 'm-group', 'aria-label': title }, h('h2', {}, title), h('div', { class: 'card-m m-list' }, links.filter(Boolean)));
     mount(box, h('div', { class: 'more-grid' },
-      group('Take part', link('#/share', 'Share news, an event or a document', 'plus', 'A leader approves it before your branch sees it'), link('#/submissions', 'My submissions', 'inbox', 'See what is waiting for approval'), link('#/prayers', 'Prayer requests', 'heart', 'Share a request and pray for one another')),
-      group('Your branch', link('#/directory', 'Member directory', 'users', 'Find members who chose to be listed'), link('#/documents', 'Documents', 'file', 'Constitution, policies, newsletters'), link('#/summaries', 'Financial summaries', 'coins', 'Totals published by your leaders')),
+      group('Take part', link('#/share', 'Share news, an event or a document', 'plus', 'A leader approves it before your section sees it'), link('#/submissions', 'My submissions', 'inbox', 'See what is waiting for approval'), link('#/prayers', 'Prayer requests', 'heart', 'Share a request and pray for one another')),
+      group('Your section', link('#/directory', 'Member directory', 'users', 'Find members who chose to be listed'), link('#/documents', 'Documents', 'file', 'Constitution, policies, newsletters'), link('#/summaries', 'Financial summaries', 'coins', 'Totals published by your leaders')),
       group('The Federation', link('#/info', 'About the Federation', 'info', 'History, vision, mission and contacts'), link('#/leadership', 'Leadership', 'sitemap', 'Who leads at each level')),
       group('Account', link('#/profile', 'My profile', 'user', 'Details, photo and password'), S.me && S.me.is_admin ? link('/admin/', 'Administration', 'shield', 'Manage members, finance, content and accounts') : null)),
       h('div', { class: 'signout-row' }, h('button', { class: 'btn secondary block', onclick: signOut }, icon('logout', 18), 'Sign out')));
@@ -381,7 +381,7 @@
     const opt = h('input', { type: 'checkbox', checked: prefs.opt_in }), ph = h('input', { type: 'checkbox', checked: prefs.show_phone, disabled: !prefs.opt_in }), em = h('input', { type: 'checkbox', checked: prefs.show_email, disabled: !prefs.opt_in });
     opt.addEventListener('change', () => { ph.disabled = em.disabled = !opt.checked; if (!opt.checked) ph.checked = em.checked = false; });
     return h('div', {}, h('label', { class: 'check' }, opt, 'List me in the member directory'), h('div', { style: 'padding-left:28px' }, h('label', { class: 'check' }, ph, 'Show my phone number'), h('label', { class: 'check' }, em, 'Show my email address')),
-      h('p', { class: 'small muted' }, 'Only active members of your branch and district can see the directory. Your address, date of birth and membership number are never shown.'),
+      h('p', { class: 'small muted' }, 'Only active members of your section and district can see the directory. Your address, date of birth and membership number are never shown.'),
       h('button', { class: 'btn secondary', onclick: (e) => busy(e.currentTarget, async () => { try { const r = (await api.put('/me/directory', { opt_in: opt.checked, show_phone: ph.checked, show_email: em.checked })).data; toast(r.opt_in ? 'You are listed in the directory.' : 'You are not listed in the directory.'); onSaved && onSaved(r); } catch (x) { toast(x.message, 'error'); } }) }, 'Save directory choices'));
   }
   route('/directory', { title: 'Member directory', back: '#/more', async render(box) {
@@ -395,7 +395,7 @@
         p.phone || p.email ? h('div', { class: 'row', style: 'gap:8px;margin-top:6px' }, p.phone ? h('a', { class: 'btn secondary sm', href: 'tel:' + p.phone.replace(/[^+\d]/g, '') }, icon('phone', 16), p.phone) : null, p.email ? h('a', { class: 'btn secondary sm', href: 'mailto:' + p.email }, icon('mail', 16), 'Email') : null) : null));
     };
     async function load() {
-      head.replaceChildren(tabs([['branch', 'My branch'], ['district', 'My district']], st.scope, (v) => { st.scope = v; st.page = 1; load(); }, 'Directory scope'));
+      head.replaceChildren(tabs([['branch', 'My section'], ['district', 'My district']], st.scope, (v) => { st.scope = v; st.page = 1; load(); }, 'Directory scope'));
       mount(list, skeleton(4));
       try {
         const r = await api.get('/directory', st);
@@ -417,7 +417,7 @@
       }) }, icon('heart', 16), p.i_prayed ? 'You prayed' : 'I prayed');
       const mine = st.tab === 'mine';
       const el = h('article', { class: 'card-m' },
-        h('div', { class: 'row spread' }, h('span', { class: 'small muted' }, (mine ? (p.visibility === 'leaders' ? 'To leaders only' : 'Branch wall') : (p.author || 'Anonymous')) + ' · ' + WF.ago(p.created_at)),
+        h('div', { class: 'row spread' }, h('span', { class: 'small muted' }, (mine ? (p.visibility === 'leaders' ? 'To leaders only' : 'Section wall') : (p.author || 'Anonymous')) + ' · ' + WF.ago(p.created_at)),
           p.answered_at ? h('span', { class: 'badge ok' }, 'Answered') : mine ? h('span', { class: 'badge ' + ({ pending: 'warn', approved: 'ok', hidden: '' })[p.status] }, p.visibility === 'leaders' && p.status === 'approved' ? 'Read by leaders' : STATUS_TXT[p.status]) : null),
         h('p', { style: 'white-space:pre-wrap;max-width:none;margin:10px 0' }, p.body),
         h('div', { class: 'row spread' }, p.visibility === 'branch' && p.status === 'approved' ? count : h('span'),
@@ -429,7 +429,7 @@
     }
     function compose() {
       const body = WF.textarea({ maxlength: 1000, rows: 5, placeholder: 'What would you like us to pray about?' }), anon = h('input', { type: 'checkbox' });
-      const vis = select([['branch', 'My branch prayer wall (after a leader reviews it)'], ['leaders', 'My leaders only']], 'branch');
+      const vis = select([['branch', 'My section prayer wall (after a leader reviews it)'], ['leaders', 'My leaders only']], 'branch');
       const fb = named('body', field('Your request', body)), fm = h('form', { onsubmit: (e) => e.preventDefault() }, fb, field('Share with', vis), h('label', { class: 'check' }, anon, 'Do not show my name to other members'));
       modal({ title: 'New prayer request', body: [fm, h('p', { class: 'small muted' }, 'Leaders who review requests can always see who sent them.')],
         actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Cancel'), h('button', { class: 'btn', onclick: (e) => busy(e.currentTarget, async () => {
@@ -437,11 +437,11 @@
         }) }, 'Send request')] });
     }
     async function load() {
-      head.replaceChildren(h('div', { class: 'row spread', style: 'margin-bottom:12px' }, tabs([['wall', 'Branch wall'], ['mine', 'My requests']], st.tab, (v) => { st.tab = v; st.page = 1; load(); }, 'Prayer lists'), h('button', { class: 'btn sm', onclick: compose }, icon('plus', 16), 'New request')));
+      head.replaceChildren(h('div', { class: 'row spread', style: 'margin-bottom:12px' }, tabs([['wall', 'Section wall'], ['mine', 'My requests']], st.tab, (v) => { st.tab = v; st.page = 1; load(); }, 'Prayer lists'), h('button', { class: 'btn sm', onclick: compose }, icon('plus', 16), 'New request')));
       mount(list, skeleton(3));
       try {
         const r = await api.get('/prayers', st);
-        mount(list, r.data.length ? [r.data.map(card), pager(r.meta, (p) => { st.page = p; load(); })] : h('div', { class: 'card-m' }, empty(st.tab === 'mine' ? 'No requests yet' : 'The wall is quiet', st.tab === 'mine' ? 'Share a request and your branch will pray with you.' : 'Requests from your branch appear here after a leader has reviewed them.', null, 'heart')));
+        mount(list, r.data.length ? [r.data.map(card), pager(r.meta, (p) => { st.page = p; load(); })] : h('div', { class: 'card-m' }, empty(st.tab === 'mine' ? 'No requests yet' : 'The wall is quiet', st.tab === 'mine' ? 'Share a request and your section will pray with you.' : 'Requests from your section appear here after a leader has reviewed them.', null, 'heart')));
       } catch (e) { mount(list, h('div', { class: 'card-m' }, e.status === 403 ? empty('Not available yet', e.message, null, 'heart') : errorBox(e, load))); }
     }
     mount(box, head, list); load();
@@ -450,7 +450,7 @@
   /* ---------------- sharing news, events and documents ---------------- */
   const KIND_LABEL = { news: 'News', event: 'Event', document: 'Document' };
   const shareBtn = (kind, label) => h('a', { class: 'btn secondary sm', href: '#/share?kind=' + kind }, icon('plus', 16), label);
-  route('/share', { title: 'Share with your branch', back: '#/more', async render(box) {
+  route('/share', { title: 'Share with your section', back: '#/more', async render(box) {
     const qp = new URLSearchParams(location.hash.split('?')[1] || '');
     const st = { kind: ['news', 'event', 'document'].includes(qp.get('kind')) ? qp.get('kind') : 'news' };
     const formBox = h('div'), head = h('div');
@@ -474,7 +474,7 @@
         fields.push(named('category_id', field('Category', f.category_id)), named('file', field('File', f.file, { hint: 'PDF, Word, Excel or an image. Up to 15 MB.' })), named('body', field('Short description (optional)', f.body)));
       }
       const fm = h('form', { novalidate: true, onsubmit: (e) => e.preventDefault() }, fields,
-        h('p', { class: 'small muted' }, 'A leader checks everything before it is shown to your branch. You will get a notification when it is published.'),
+        h('p', { class: 'small muted' }, 'A leader checks everything before it is shown to your section. You will get a notification when it is published.'),
         h('button', { class: 'btn block', type: 'submit', onclick: (e) => busy(e.currentTarget, async () => {
           try {
             let r;

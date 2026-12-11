@@ -196,7 +196,7 @@
       h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', {}, 'New members, last 12 months')), h('div', { class: 'panel-body' }, WF.barChart({ labels: mm.map(mLabel), series: [{ name: 'Joined', values: mm.map((m) => joined[m] || 0), color: '#4e1631' }], label: 'New members per month' }))),
       h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', {}, 'Membership by status')), h('div', { class: 'panel-body' }, WF.donut({ label: 'Members by status', center: d.members.total, items: d.members.by_status.map((s) => ({ label: WF.cap(s.status), value: Number(s.n), color: statusColors[s.status] })) })))));
     parts.push(h('div', { class: 'cols' },
-      h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', {}, 'Active members by branch or district')), h('div', { class: 'panel-body' }, d.members.by_unit.length ? WF.hbars({ items: d.members.by_unit.map((u) => ({ label: u.name, value: Number(u.n) })), label: 'Active members by unit' }) : h('p', { class: 'muted' }, 'No active members yet.'))),
+      h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', {}, 'Active members by section or district')), h('div', { class: 'panel-body' }, d.members.by_unit.length ? WF.hbars({ items: d.members.by_unit.map((u) => ({ label: u.name, value: Number(u.n) })), label: 'Active members by unit' }) : h('p', { class: 'muted' }, 'No active members yet.'))),
       h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', {}, 'Recent event attendance'), h('a', { href: '#/events', class: 'small' }, 'All events')), h('div', { class: 'panel-body' },
         d.events.recent.length ? WF.barChart({ labels: d.events.recent.slice().reverse().map((e) => e.title.length > 12 ? e.title.slice(0, 11) + '…' : e.title), series: [{ name: 'Registered', values: d.events.recent.slice().reverse().map((e) => Number(e.registered)), color: '#b88a2e' }, { name: 'Attended', values: d.events.recent.slice().reverse().map((e) => Number(e.attended)), color: '#4e1631' }], label: 'Registered and attended per event' }) : h('p', { class: 'muted' }, 'Past events will appear here with their attendance.')))));
     if (f) {
@@ -228,7 +228,7 @@
       try {
         const r = await api.get('/admin/members', st);
         if (!r.data.length) { mount(body, empty(st.q || st.status || st.unit_id ? 'No members match' : 'No members yet', st.q || st.status || st.unit_id ? 'Try a different search or clear the filters.' : 'Add the first member or import a list.', A.can('members.manage') && !st.q ? h('button', { class: 'btn', onclick: () => memberForm(null, load) }, 'Add member') : null, 'users')); return; }
-        mount(body, h('div', { class: 'table-wrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Member', 'Number', 'Branch', 'Status', 'Contact'].map((c) => h('th', {}, c)))),
+        mount(body, h('div', { class: 'table-wrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Member', 'Number', 'Section', 'Status', 'Contact'].map((c) => h('th', {}, c)))),
           h('tbody', {}, r.data.map((m) => h('tr', {}, h('td', {}, h('div', { class: 'row', style: 'gap:10px;flex-wrap:nowrap' }, A.avatar(A.name(m), m.photo_attachment_id), h('a', { class: 'rowlink', href: '#/members', onclick: (e) => { e.preventDefault(); memberDetail(m.id, load); } }, A.name(m)))),
             h('td', { class: 'num' }, m.membership_number), h('td', {}, m.unit_name), h('td', {}, badge(m.status)), h('td', { class: 'small' }, m.email || m.phone || '-')))))), pager(r.meta, (p) => { st.page = p; load(); }));
       } catch (e) { mount(body, errorBox(e, load)); }
@@ -240,14 +240,14 @@
     if (A.can('members.import')) acts.push(h('button', { class: 'btn secondary', onclick: () => importForm(load) }, 'Import CSV'));
     if (A.can('members.manage')) acts.push(h('button', { class: 'btn', onclick: () => memberForm(null, load) }, icon('plus', 18), 'Add member'));
     mount(box, A.head('Members', 'Everyone registered in your part of the organisation.', acts),
-      h('section', { class: 'panel' }, h('div', { class: 'filters' }, h('div', { class: 'field grow' }, h('label', {}, 'Search'), q), h('div', { class: 'field' }, h('label', {}, 'Status'), status), h('div', { class: 'field' }, h('label', {}, 'Branch or district'), unit)), body));
+      h('section', { class: 'panel' }, h('div', { class: 'filters' }, h('div', { class: 'field grow' }, h('label', {}, 'Search'), q), h('div', { class: 'field' }, h('label', {}, 'Status'), status), h('div', { class: 'field' }, h('label', {}, 'Section or district'), unit)), body));
     load();
   } });
 
   function memberForm(m, done) {
     const f = { first_name: input({ value: m ? m.first_name : '' }), last_name: input({ value: m ? m.last_name : '' }), email: input({ type: 'email', value: m ? m.email || '' : '' }), phone: input({ type: 'tel', value: m ? m.phone || '' : '' }),
       dob: input({ type: 'date', value: m ? m.dob || '' : '' }), address: input({ value: m ? m.address || '' : '' }), org_unit_id: A.unitSelect('members.manage', m ? m.org_unit_id : ''), status: select(MSTAT.map((s) => [s, WF.cap(s)]), m ? m.status : 'active') };
-    const fl = [['first_name', 'First name'], ['last_name', 'Last name'], ['email', 'Email'], ['phone', 'Phone'], ['dob', 'Date of birth'], ['address', 'Address'], ['org_unit_id', 'Branch or district'], ['status', 'Membership status']].map(([k, l]) => { const w = field(l, f[k]); w.dataset.name = k; return w; });
+    const fl = [['first_name', 'First name'], ['last_name', 'Last name'], ['email', 'Email'], ['phone', 'Phone'], ['dob', 'Date of birth'], ['address', 'Address'], ['org_unit_id', 'Section or district'], ['status', 'Membership status']].map(([k, l]) => { const w = field(l, f[k]); w.dataset.name = k; return w; });
     const form = h('form', { class: 'form-grid', novalidate: true }, fl);
     modal({ title: m ? 'Edit member' : 'Add member', body: form, actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Cancel'), h('button', { class: 'btn', onclick: async (e) => { await busy(e.currentTarget, async () => {
       const body = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value === '' ? null : el.value])); body.org_unit_id = Number(body.org_unit_id) || null; if (!m) { delete body.dob; if (!f.dob.value) delete body.dob; Object.keys(body).forEach((k) => body[k] === null && delete body[k]); }
@@ -258,7 +258,7 @@
     const m = (await api.get('/admin/members/' + id)).data;
     const photo = A.avatar(A.name(m), m.photo_attachment_id, 'lg');
     const file = h('input', { type: 'file', accept: 'image/png,image/jpeg', class: 'sr-only', id: 'ph' + id, onchange: async () => { if (!file.files[0]) return; const fd = new FormData(); fd.append('photo', file.files[0]); try { await api.upload('/admin/members/' + id + '/photo', fd); toast('Photo updated.'); box.close(); done(); } catch (e) { toast(e.message, 'error'); } } });
-    const dl = h('dl', { class: 'kv' }, h('dt', {}, 'Number'), h('dd', {}, m.membership_number), h('dt', {}, 'Branch'), h('dd', {}, m.unit_name), h('dt', {}, 'Status'), h('dd', {}, badge(m.status)), h('dt', {}, 'Email'), h('dd', {}, m.email || '-'), h('dt', {}, 'Phone'), h('dd', {}, m.phone || '-'), h('dt', {}, 'Joined'), h('dd', {}, WF.date(m.joined_on)), h('dt', {}, 'Sign-in account'), h('dd', {}, m.user_id ? 'Yes' : 'No account'));
+    const dl = h('dl', { class: 'kv' }, h('dt', {}, 'Number'), h('dd', {}, m.membership_number), h('dt', {}, 'Section'), h('dd', {}, m.unit_name), h('dt', {}, 'Status'), h('dd', {}, badge(m.status)), h('dt', {}, 'Email'), h('dd', {}, m.email || '-'), h('dt', {}, 'Phone'), h('dd', {}, m.phone || '-'), h('dt', {}, 'Joined'), h('dd', {}, WF.date(m.joined_on)), h('dt', {}, 'Sign-in account'), h('dd', {}, m.user_id ? 'Yes' : 'No account'));
     const box = modal({ title: A.name(m), wide: true, body: h('div', { class: 'stack' }, h('div', { class: 'row', style: 'gap:18px;align-items:flex-start' }, photo, dl),
       A.can('members.manage') ? h('div', { class: 'row' }, h('label', { class: 'btn secondary sm', for: 'ph' + id, tabindex: '0' }, 'Change photo'), file) : null),
       actions: (close) => A.can('members.manage') ? [
@@ -269,7 +269,25 @@
 
   function importForm(done) {
     const file = h('input', { type: 'file', accept: '.csv,text/csv', class: 'input' }); const out = h('div');
-    modal({ title: 'Import members', body: [h('p', {}, 'Upload a CSV file with a header row. Required columns: ', h('b', {}, 'first_name, last_name, unit_code'), '. Optional: email, phone, status. Unit codes must be inside your scope. If any row has a problem nothing is imported.'), WF.field('CSV file', file), out],
+    const codes = A.unitsFor('members.import').filter((u) => u.status !== 'inactive');
+    const sample = () => {
+      const c = (codes.find((u) => !A.units.some((x) => x.parent_id === u.id)) || codes[0] || { code: 'BRANCHCODE' }).code;
+      const q = (v) => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+      const rows = [['first_name', 'last_name', 'email', 'phone', 'unit_code', 'status'],
+        ['Example', 'Member', 'example.member@example.com', '+263 77 000 0000', c, 'active'],
+        ['Second', 'Example', '', '', c, 'pending']];
+      const blob = new Blob(['\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+      const a = h('a', { href: URL.createObjectURL(blob), download: 'members-import-sample.csv' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    const codeList = codes.length ? h('details', {}, h('summary', {}, 'Section and district codes you can use (' + codes.length + ')'), h('ul', { class: 'small' }, codes.map((u) => h('li', {}, h('b', {}, u.code), ' · ' + u.name)))) : null;
+    modal({ title: 'Import members', body: [
+      h('ol', { class: 'stack', style: 'padding-left:20px;margin:0 0 12px' },
+        h('li', {}, 'Download the sample file and open it in Excel or Google Sheets.'),
+        h('li', {}, 'Replace the two example rows with your members, one per row. Keep the first row (the column names) as it is.'),
+        h('li', {}, h('b', {}, 'first_name, last_name, unit_code'), ' are required. ', h('b', {}, 'email, phone, status'), ' are optional. Status is active, pending, inactive or suspended; leave it empty for active.'),
+        h('li', {}, 'Save as CSV, then choose the file below and click Import. If any row has a problem, nothing is imported and you see which lines to fix.')),
+      h('p', {}, h('button', { class: 'btn secondary sm', type: 'button', onclick: sample }, icon('download', 16), 'Download sample CSV')),
+      codeList, WF.field('CSV file', file), out],
       actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Close'), h('button', { class: 'btn', onclick: async (e) => { if (!file.files[0]) { out.replaceChildren(h('div', { class: 'alert error' }, 'Choose a CSV file first.')); return; } await busy(e.currentTarget, async () => {
         const fd = new FormData(); fd.append('file', file.files[0]);
         try { const r = await api.upload('/admin/members/import', fd); toast(r.data.imported + ' members imported.'); close(); done(); }

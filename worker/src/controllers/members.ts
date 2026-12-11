@@ -79,6 +79,11 @@ export function update(r: Req): Res {
   }
   Db.tx(() => {
     Db.update('members', mid, v);
+    if (m.user_id && v.org_unit_id != null && v.org_unit_id !== Number(m.org_unit_id)) {
+      // Keep the member role at the member's own section, so their news, events and directory follow the move.
+      Db.exec("UPDATE role_assignments SET org_unit_id = ? WHERE user_id = ? AND org_unit_id = ? AND role_id = (SELECT id FROM roles WHERE slug = 'member')",
+        [v.org_unit_id, Number(m.user_id), Number(m.org_unit_id)]);
+    }
     if (m.user_id && (v.first_name != null || v.last_name != null)) {
       Db.update('users', Number(m.user_id), { full_name: `${v.first_name ?? m.first_name} ${v.last_name ?? m.last_name}` });
     }
@@ -99,7 +104,7 @@ export async function photo(r: Req): Promise<Res> {
 export function exportCsv(r: Req): Res {
   const [q, p] = listQuery(r, 'members.export');
   const rows = Db.all(q, p);
-  let out = csvLine(['Membership number', 'First name', 'Last name', 'Email', 'Phone', 'Status', 'Branch', 'Joined']);
+  let out = csvLine(['Membership number', 'First name', 'Last name', 'Email', 'Phone', 'Status', 'Section', 'Joined']);
   for (const row of rows) {
     out += csvLine([row.membership_number, row.first_name, row.last_name, row.email, row.phone, row.status, row.unit_name, row.joined_on].map(Members.csvSafe));
   }

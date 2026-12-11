@@ -146,8 +146,8 @@ export function moderate(r: Req): Res {
       const [title, body] = p.visibility === 'leaders'
         ? ['Your leaders have read your prayer request', 'They are praying with you.']
         : v.decision === 'approved'
-          ? ['Your prayer request is on the branch wall', 'Members of your branch can now pray with you.']
-          : ['Your prayer request was not shared', v.note ?? 'A leader reviewed it and kept it off the branch wall.'];
+          ? ['Your prayer request is on the section wall', 'Members of your section can now pray with you.']
+          : ['Your prayer request was not shared', v.note ?? 'A leader reviewed it and kept it off the section wall.'];
       Db.insert('notifications', { user_id: p.author_user_id, type: 'prayer_moderated', title, body, data_json: JSON.stringify({ prayer_id: Number(p.id) }), created_at: now() });
       Push.send([Number(p.author_user_id)], title, body, { prayer_id: Number(p.id) });
     }

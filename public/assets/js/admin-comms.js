@@ -40,7 +40,7 @@
       } catch (e) { mount(body, errorBox(e, load)); }
     }
     status.addEventListener('change', () => { st.status = status.value; st.page = 1; load(); });
-    mount(box, A.head('Announcements', 'Messages to members, targeted by branch, district, province or everyone.', h('button', { class: 'btn', onclick: () => form(null, load) }, icon('plus', 18), 'New announcement')),
+    mount(box, A.head('Announcements', 'Messages to members, targeted by section, district, province or everyone.', h('button', { class: 'btn', onclick: () => form(null, load) }, icon('plus', 18), 'New announcement')),
       h('section', { class: 'panel' }, h('div', { class: 'filters' }, h('div', { class: 'field' }, h('label', {}, 'Status'), status)), body));
     load();
   } });
@@ -58,7 +58,7 @@
     const fm = h('form', { class: 'form-grid', novalidate: true, onsubmit: (e) => e.preventDefault() },
       named('title', field('Title', f.title)), named('body', field('Message', f.body)),
       named('category', field('Category', f.category)), named('priority', field('Priority', f.priority, { hint: 'Urgent messages are marked clearly in the member app.' })),
-      named('targets', field('Who should receive it?', aud.el, { class: 'wide', hint: 'Choosing a district includes every branch under it.' })),
+      named('targets', field('Who should receive it?', aud.el, { class: 'wide', hint: 'Choosing a district includes every section under it.' })),
       named('publish_at', field('Schedule for later (optional)', f.when, { hint: 'Leave empty to publish now or save as a draft.' })),
       pub.el,
       a ? null : named('file', field('Attachments (optional)', files, { hint: 'PDF, images, Word or Excel, up to 8 MB each.' })));
@@ -159,7 +159,7 @@
           h('div', { class: 'ledger' }, h('div', {}, h('div', { class: 'fig' }, ev.registered), h('div', { class: 'cap' }, 'Registered')), h('div', {}, h('div', { class: 'fig' }, ev.attended), h('div', { class: 'cap' }, 'Attended')), h('div', {}, h('div', { class: 'fig' }, ev.registered ? Math.round(ev.attended * 100 / ev.registered) + '%' : '-'), h('div', { class: 'cap' }, 'Attendance rate'))),
           h('div', { class: 'row' }, h('button', { class: 'btn secondary', onclick: () => { m.close(); eventForm(ev, done); } }, 'Edit event')),
           h('h4', { style: 'margin:8px 0 0' }, 'Registrations'),
-          regs.data.length ? h('div', { class: 'table-wrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Name', 'Member no. / contact', 'Branch', 'Status', canCheck ? 'Present' : ''].map((c) => h('th', {}, c)))),
+          regs.data.length ? h('div', { class: 'table-wrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Name', 'Member no. / contact', 'Section', 'Status', canCheck ? 'Present' : ''].map((c) => h('th', {}, c)))),
             h('tbody', {}, regs.data.map((r) => h('tr', {}, h('td', {}, r.first_name + ' ' + r.last_name, r.source === 'guest' ? h('span', { class: 'badge', style: 'margin-left:6px', title: 'Signed up without an account' }, 'No account') : null),
               h('td', { class: 'small' }, r.membership_number || '', r.source === 'guest' ? h('div', { class: 'muted' }, [r.email, r.phone].filter(Boolean).join(' · ')) : null), h('td', {}, r.unit_name || '-'), h('td', {}, badge(r.status)),
               h('td', {}, canCheck && r.status === 'registered' ? h('input', { type: 'checkbox', checked: !!r.checked_in_at, 'aria-label': 'Present: ' + r.first_name + ' ' + r.last_name, onchange: async (x) => { try { await api.post('/admin/events/' + id + '/checkin', Object.assign(r.guest_id ? { guest_id: r.guest_id } : { registration_id: r.registration_id }, { present: x.target.checked })); render(); done(); } catch (er) { toast(er.message, 'error'); x.target.checked = !x.target.checked; } } }) : (r.checked_in_at ? 'Yes' : ''))))))) : empty('No registrations yet', ev.is_public ? 'People will appear here when they sign up in the app, with or without an account.' : 'Members will appear here when they register in the app.', null, 'users')));
@@ -171,12 +171,12 @@
   A.route('/prayers', { title: 'Prayer requests', perm: 'prayers.moderate', async render(box) {
     const st = { status: 'pending', visibility: '', page: 1 };
     const status = select([['pending', 'Waiting for review'], ['approved', 'Shared / read'], ['hidden', 'Not shared'], ['', 'All']], st.status, { 'aria-label': 'Status' });
-    const vis = select([['', 'Wall and leaders-only'], ['branch', 'Branch wall'], ['leaders', 'Leaders only']], '', { 'aria-label': 'Audience' });
+    const vis = select([['', 'Wall and leaders-only'], ['branch', 'Section wall'], ['leaders', 'Leaders only']], '', { 'aria-label': 'Audience' });
     const body = h('div', { class: 'panel-body' });
     async function refreshCount() { try { A.prayersPending = (await api.get('/admin/prayers/pending-count')).data.count; const c = document.querySelector('a.nav[href="#/prayers"] .count'); if (c) { if (A.prayersPending) c.textContent = A.prayersPending; else c.remove(); } } catch (e) { /* ignore */ } }
     function decide(p, decision) {
       const note = textarea({ rows: 3, maxlength: 300, placeholder: 'Optional. Sent to the member.' });
-      if (decision === 'approved') return busy(document.activeElement, async () => { try { await api.post('/admin/prayers/' + p.id + '/moderate', { decision }); toast(p.visibility === 'leaders' ? 'Marked as read. The member has been told.' : 'Shared on the branch wall.'); load(); refreshCount(); } catch (e) { toast(e.message, 'error'); } });
+      if (decision === 'approved') return busy(document.activeElement, async () => { try { await api.post('/admin/prayers/' + p.id + '/moderate', { decision }); toast(p.visibility === 'leaders' ? 'Marked as read. The member has been told.' : 'Shared on the section wall.'); load(); refreshCount(); } catch (e) { toast(e.message, 'error'); } });
       modal({ title: 'Keep this request off the wall?', body: [h('p', {}, 'The member will be told it was not shared. You can add a kind note, for example that you will follow up personally.'), field('Note to the member', note)],
         actions: (close) => [h('button', { class: 'btn secondary', onclick: close }, 'Cancel'), h('button', { class: 'btn danger', onclick: (e) => busy(e.currentTarget, async () => { try { await api.post('/admin/prayers/' + p.id + '/moderate', { decision: 'hidden', note: note.value || null }); close(); toast('Request not shared.'); load(); refreshCount(); } catch (x) { toast(x.message, 'error'); } }) }, 'Do not share')] });
     }
@@ -187,7 +187,7 @@
         if (!r.data.length) { mount(body, empty(st.status === 'pending' ? 'Nothing waiting' : 'No requests', st.status === 'pending' ? 'All prayer requests in your scope have been reviewed.' : 'No prayer requests match these filters.', null, 'heart')); return; }
         mount(body, h('div', { class: 'stack' }, r.data.map((p) => h('article', { class: 'panel', style: 'padding:16px' },
           h('div', { class: 'row spread' }, h('div', {}, h('b', {}, p.member_name), ' ', h('span', { class: 'small muted' }, p.membership_number + ' · ' + p.unit_name)),
-            h('div', { class: 'row', style: 'gap:6px' }, p.visibility === 'leaders' ? h('span', { class: 'badge info' }, 'Leaders only') : h('span', { class: 'badge' }, 'Branch wall'), p.is_anonymous ? h('span', { class: 'badge' }, 'Anonymous to members') : null, p.answered_at ? h('span', { class: 'badge ok' }, 'Answered') : null, badge(p.status))),
+            h('div', { class: 'row', style: 'gap:6px' }, p.visibility === 'leaders' ? h('span', { class: 'badge info' }, 'Leaders only') : h('span', { class: 'badge' }, 'Section wall'), p.is_anonymous ? h('span', { class: 'badge' }, 'Anonymous to members') : null, p.answered_at ? h('span', { class: 'badge ok' }, 'Answered') : null, badge(p.status))),
           h('p', { style: 'white-space:pre-wrap;max-width:none;margin:10px 0' }, p.body),
           h('div', { class: 'row spread small muted' }, h('span', {}, 'Sent ' + WF.dateTime(p.created_at) + (p.moderated_at ? ' · reviewed by ' + (p.moderated_by_name || 'a leader') + ' ' + WF.ago(p.moderated_at) : '') + (p.visibility === 'branch' && p.status === 'approved' ? ' · ' + p.prayed_count + ' prayed' : '')),
             h('div', { class: 'row', style: 'gap:8px' },
@@ -198,7 +198,7 @@
     }
     status.addEventListener('change', () => { st.status = status.value; st.page = 1; load(); });
     vis.addEventListener('change', () => { st.visibility = vis.value; st.page = 1; load(); });
-    mount(box, A.head('Prayer requests', 'Review requests before they appear on a branch prayer wall. Leaders-only requests are never shown to other members.'),
+    mount(box, A.head('Prayer requests', 'Review requests before they appear on a section prayer wall. Leaders-only requests are never shown to other members.'),
       h('div', { class: 'filters row' }, WF.field('Status', status), WF.field('Audience', vis)), body);
     load();
   } });

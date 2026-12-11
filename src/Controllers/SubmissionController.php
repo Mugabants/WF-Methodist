@@ -170,7 +170,7 @@ final class SubmissionController extends BaseController
         }
         $u = Db::one('SELECT o.id, o.path FROM role_assignments ra JOIN org_units o ON o.id = ra.org_unit_id WHERE ra.user_id = ? ORDER BY ra.id LIMIT 1', [$user['id']]);
         if (!$u) {
-            throw new ApiException(403, 'Your account is not linked to a branch.');
+            throw new ApiException(403, 'Your account is not linked to a section.');
         }
         return $u;
     }
@@ -213,7 +213,7 @@ final class SubmissionController extends BaseController
             Db::update('content_submissions', (int) $s['id'], ['status' => 'approved', 'reviewed_by' => $approver['id'], 'reviewed_at' => Db::now(), 'review_note' => $note, 'published_id' => $id]);
             Audit::log($approver, 'submission.approved', 'submission', (int) $s['id'], ['status' => 'pending'], ['status' => 'approved', 'kind' => $s['kind'], 'published_id' => $id]);
             if ((int) $s['submitted_by'] !== (int) $approver['id']) {
-                self::notify($s, 'Published: ' . $s['title'], $note ?? 'Your ' . ($s['kind'] === 'news' ? 'news item' : $s['kind']) . ' is now visible to your branch.');
+                self::notify($s, 'Published: ' . $s['title'], $note ?? 'Your ' . ($s['kind'] === 'news' ? 'news item' : $s['kind']) . ' is now visible to your section.');
             }
             return $id;
         });

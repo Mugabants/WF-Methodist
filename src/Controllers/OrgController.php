@@ -110,6 +110,47 @@ final class OrgController extends BaseController
         return $this->ok($this->unit($id));
     }
 
+    /** Everything that can point at a unit. A unit is only removed when none of these do. */
+    private const UNIT_REFS = [
+        ['org_units', 'parent_id', 'sections or districts beneath it'],
+        ['members', 'org_unit_id', 'members'],
+        ['role_assignments', 'org_unit_id', 'role assignments'],
+        ['announcements', 'owner_unit_id', 'announcements'],
+        ['announcement_targets', 'org_unit_id', 'announcements'],
+        ['events', 'owner_unit_id', 'events'],
+        ['event_targets', 'org_unit_id', 'events'],
+        ['contribution_obligations', 'org_unit_id', 'contribution records'],
+        ['financial_transactions', 'org_unit_id', 'financial transactions'],
+        ['financial_summaries', 'org_unit_id', 'financial summaries'],
+        ['documents', 'org_unit_id', 'documents'],
+        ['prayer_requests', 'org_unit_id', 'prayer requests'],
+        ['content_submissions', 'org_unit_id', 'member submissions'],
+    ];
+
+    public function deleteUnit(Request $r): Response
+    {
+        $id = $this->id($r);
+        $unit = $this->requireUnitIn($r->user, 'org.manage', $id);
+        if ($unit['parent_id'] === null) {
+            throw new ApiException(422, 'The top-level unit cannot be removed.');
+        }
+        $inUse = [];
+        foreach (self::UNIT_REFS as [$table, $col, $label]) {
+            if (Db::one("SELECT 1 FROM $table WHERE $col = ? LIMIT 1", [$id])) {
+                $inUse[$label] = true;
+            }
+        }
+        if ($inUse) {
+            throw new ApiException(409, $unit['name'] . ' still has ' . implode(', ', array_keys($inUse)) . '. Move or remove those first, or set its status to Inactive instead.');
+        }
+        Db::tx(function () use ($id, $unit, $r) {
+            Db::exec('DELETE FROM org_units WHERE id = ?', [$id]);
+            Audit::log($r->user, 'org.unit_deleted', 'org_unit', $id, ['name' => $unit['name'], 'code' => $unit['code'], 'path' => $unit['path']], null);
+        });
+        Policy::flush();
+        return $this->ok(['deleted' => true]);
+    }
+
     public function info(Request $r): Response
     {
         return $this->ok(Db::all('SELECT page_key, title, body, updated_at FROM org_info ORDER BY rowid'));

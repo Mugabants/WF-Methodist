@@ -20,7 +20,7 @@ function homeUnit(user: { id: number }): Row {
     return m;
   }
   const u = Db.one('SELECT o.id, o.path FROM role_assignments ra JOIN org_units o ON o.id = ra.org_unit_id WHERE ra.user_id = ? ORDER BY ra.id LIMIT 1', [user.id]);
-  if (!u) throw new ApiError(403, 'Your account is not linked to a branch.');
+  if (!u) throw new ApiError(403, 'Your account is not linked to a section.');
   return u;
 }
 
@@ -70,7 +70,7 @@ function approve(s: Row, approver: Row & { id: number }, note: string | null, is
     Db.update('content_submissions', Number(s.id), { status: 'approved', reviewed_by: approver.id, reviewed_at: now(), review_note: note, published_id: newId });
     Audit.log(approver, 'submission.approved', 'submission', Number(s.id), { status: 'pending' }, { status: 'approved', kind: s.kind, published_id: newId });
     if (Number(s.submitted_by) !== Number(approver.id)) {
-      notify(s, `Published: ${s.title}`, note ?? `Your ${s.kind === 'news' ? 'news item' : s.kind} is now visible to your branch.`);
+      notify(s, `Published: ${s.title}`, note ?? `Your ${s.kind === 'news' ? 'news item' : s.kind} is now visible to your section.`);
     }
     if (announcementId) Announcements.publish(announcementId, approver);
     if (eventId) notifyAudience(eventId, `New event: ${s.title}`, 'event_new');

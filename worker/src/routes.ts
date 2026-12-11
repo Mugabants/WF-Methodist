@@ -105,6 +105,7 @@ add('POST', '/admin/unit-types', O.createType);
 add('POST', '/admin/units', O.createUnit);
 add('PATCH', '/admin/units/{id}', O.updateUnit);
 add('POST', '/admin/units/{id}/move', O.moveUnit);
+add('DELETE', '/admin/units/{id}', O.deleteUnit);
 add('PUT', '/admin/info/{key}', O.updateInfo, perm('info.manage'));
 
 // Admin: users and roles

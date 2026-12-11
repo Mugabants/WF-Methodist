@@ -102,6 +102,39 @@ export function moveUnit(r: Req): Res {
   return ok(unit(uid));
 }
 
+/** Everything that can point at a unit. A unit is only removed when none of these do. */
+const UNIT_REFS: [string, string, string][] = [
+  ['org_units', 'parent_id', 'sections or districts beneath it'],
+  ['members', 'org_unit_id', 'members'],
+  ['role_assignments', 'org_unit_id', 'role assignments'],
+  ['announcements', 'owner_unit_id', 'announcements'],
+  ['announcement_targets', 'org_unit_id', 'announcements'],
+  ['events', 'owner_unit_id', 'events'],
+  ['event_targets', 'org_unit_id', 'events'],
+  ['contribution_obligations', 'org_unit_id', 'contribution records'],
+  ['financial_transactions', 'org_unit_id', 'financial transactions'],
+  ['financial_summaries', 'org_unit_id', 'financial summaries'],
+  ['documents', 'org_unit_id', 'documents'],
+  ['prayer_requests', 'org_unit_id', 'prayer requests'],
+  ['content_submissions', 'org_unit_id', 'member submissions'],
+];
+
+export function deleteUnit(r: Req): Res {
+  const uid = id(r);
+  const u = requireUnitIn(r.u, 'org.manage', uid);
+  if (u.parent_id === null) throw new ApiError(422, 'The top-level unit cannot be removed.');
+  const inUse = [...new Set(UNIT_REFS.filter(([t, c]) => Db.one(`SELECT 1 FROM ${t} WHERE ${c} = ? LIMIT 1`, [uid])).map(([, , label]) => label))];
+  if (inUse.length) {
+    throw new ApiError(409, `${u.name} still has ${inUse.join(', ')}. Move or remove those first, or set its status to Inactive instead.`);
+  }
+  Db.tx(() => {
+    Db.exec('DELETE FROM org_units WHERE id = ?', [uid]);
+    Audit.log(r.u, 'org.unit_deleted', 'org_unit', uid, { name: u.name, code: u.code, path: u.path }, null);
+  });
+  Policy.flush();
+  return ok({ deleted: true });
+}
+
 export function info(_r: Req): Res {
   return ok(Db.all('SELECT page_key, title, body, updated_at FROM org_info ORDER BY rowid'));
 }

@@ -41,10 +41,10 @@ final class Setup
     /** Plain-language summary of each built-in role, shown to administrators when they hover over a role. */
     public const ROLE_DESCRIPTIONS = [
         'super_admin' => 'Full control of the whole organisation, including changing what each role is allowed to do.',
-        'national_admin' => 'Runs the whole organisation: members, finance, news, events, documents, accounts and the list of provinces, districts and branches. Cannot change what roles are allowed to do.',
-        'provincial_admin' => 'Runs one province and everything in it: members, finance, news, events, documents and accounts, and can add or change its districts and branches.',
-        'district_admin' => 'Runs one district and its branches: members, finance, news, events, documents and accounts, and can add or change its branches.',
-        'branch_admin' => 'Runs one branch: members, finance, news, events, documents and accounts. Approves member submissions and moderates prayer requests.',
+        'national_admin' => 'Runs the whole organisation: members, finance, news, events, documents, accounts and the list of provinces, districts and sections. Cannot change what roles are allowed to do.',
+        'provincial_admin' => 'Runs one province and everything in it: members, finance, news, events, documents and accounts, and can add or change its districts and sections.',
+        'district_admin' => 'Runs one district and its sections: members, finance, news, events, documents and accounts, and can add or change its sections.',
+        'branch_admin' => 'Runs one section: members, finance, news, events, documents and accounts. Approves member submissions and moderates prayer requests.',
         'content_approver' => 'Reviews the news, events and documents members submit, and publishes or rejects them. No access to members or finance.',
         'treasurer' => 'Records and corrects payments and other finance entries, exports finance reports and can look up members. Cannot approve finance entries.',
         'member' => 'Uses the member app: reads news, signs up for events, carries a membership card and submits items for approval.',
@@ -58,7 +58,7 @@ final class Setup
             'national_admin' => ['National Administrator', array_values(array_diff($all, ['roles.manage']))],
             'provincial_admin' => ['Provincial Administrator', [...self::UNIT_ADMIN, 'org.manage']],
             'district_admin' => ['District Administrator', [...self::UNIT_ADMIN, 'org.manage']],
-            'branch_admin' => ['Branch Administrator', self::UNIT_ADMIN],
+            'branch_admin' => ['Section Administrator', self::UNIT_ADMIN],
             'content_approver' => ['Content approver', ['content.approve']],
             'treasurer' => ['Treasurer', ['members.view', 'finance.view', 'finance.record', 'finance.correct', 'finance.export', 'reports.view']],
             'member' => ['General Member', []],
@@ -88,7 +88,7 @@ final class Setup
     public static function seedSystem(): void
     {
         Db::tx(function () {
-            foreach ([['National', 1], ['Province', 2], ['District', 3], ['Branch', 4]] as [$n, $rank]) {
+            foreach ([['National', 1], ['Province', 2], ['District', 3], ['Section', 4]] as [$n, $rank]) {
                 Db::exec('INSERT INTO org_unit_types(name, level_rank) VALUES (?,?) ON CONFLICT DO NOTHING', [$n, $rank]);
             }
             $added = [];
@@ -176,12 +176,12 @@ final class Setup
         $units = [];
         Db::tx(function () use (&$units, $type, $nat) {
             $tree = [
-                ['DEV Province North', 'DVPN', [['DEV District Alpha', 'DVDA', [['DEV Branch Grace', 'DVBG'], ['DEV Branch Hope', 'DVBH']]], ['DEV District Beta', 'DVDB', [['DEV Branch Faith', 'DVBF']]]]],
-                ['DEV Province South', 'DVPS', [['DEV District Gamma', 'DVDG', [['DEV Branch Joy', 'DVBJ']]]]],
+                ['DEV Province North', 'DVPN', [['DEV District Alpha', 'DVDA', [['DEV Section Grace', 'DVBG'], ['DEV Section Hope', 'DVBH']]], ['DEV District Beta', 'DVDB', [['DEV Section Faith', 'DVBF']]]]],
+                ['DEV Province South', 'DVPS', [['DEV District Gamma', 'DVDG', [['DEV Section Joy', 'DVBJ']]]]],
             ];
             $walk = function (array $nodes, int $parent, int $depth) use (&$walk, &$units, $type) {
                 foreach ($nodes as $n) {
-                    $t = $type(['Province', 'District', 'Branch'][$depth]);
+                    $t = $type(['Province', 'District', 'Section'][$depth]);
                     $id = Db::val('SELECT id FROM org_units WHERE code = ?', [$n[1]]) ?: self::createUnit($t, $parent, $n[0], $n[1]);
                     $units[$n[1]] = (int) $id;
                     if (!empty($n[2])) {

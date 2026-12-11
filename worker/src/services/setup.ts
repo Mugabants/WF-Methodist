@@ -3,6 +3,7 @@ import schema001 from '../../../database/schema.sql';
 import schema002 from '../../../database/schema_002_directory_prayer.sql';
 import schema003 from '../../../database/schema_003_submissions.sql';
 import schema004 from '../../../database/schema_004_public_access.sql';
+import schema005 from '../../../database/schema_005_sections.sql';
 import { Config } from '../core/config';
 import { Db } from '../core/db';
 import { ApiError } from '../core/http';
@@ -18,6 +19,7 @@ const MIGRATIONS: [string, string][] = [
   ['schema_002_directory_prayer.sql', schema002],
   ['schema_003_submissions.sql', schema003],
   ['schema_004_public_access.sql', schema004],
+  ['schema_005_sections.sql', schema005],
 ];
 
 export const PERMISSIONS: Record<string, string> = {
@@ -53,10 +55,10 @@ const UNIT_ADMIN = [
 
 export const ROLE_DESCRIPTIONS: Record<string, string> = {
   super_admin: 'Full control of the whole organisation, including changing what each role is allowed to do.',
-  national_admin: 'Runs the whole organisation: members, finance, news, events, documents, accounts and the list of provinces, districts and branches. Cannot change what roles are allowed to do.',
-  provincial_admin: 'Runs one province and everything in it: members, finance, news, events, documents and accounts, and can add or change its districts and branches.',
-  district_admin: 'Runs one district and its branches: members, finance, news, events, documents and accounts, and can add or change its branches.',
-  branch_admin: 'Runs one branch: members, finance, news, events, documents and accounts. Approves member submissions and moderates prayer requests.',
+  national_admin: 'Runs the whole organisation: members, finance, news, events, documents, accounts and the list of provinces, districts and sections. Cannot change what roles are allowed to do.',
+  provincial_admin: 'Runs one province and everything in it: members, finance, news, events, documents and accounts, and can add or change its districts and sections.',
+  district_admin: 'Runs one district and its sections: members, finance, news, events, documents and accounts, and can add or change its sections.',
+  branch_admin: 'Runs one section: members, finance, news, events, documents and accounts. Approves member submissions and moderates prayer requests.',
   content_approver: 'Reviews the news, events and documents members submit, and publishes or rejects them. No access to members or finance.',
   treasurer: 'Records and corrects payments and other finance entries, exports finance reports and can look up members. Cannot approve finance entries.',
   member: 'Uses the member app: reads news, signs up for events, carries a membership card and submits items for approval.',
@@ -69,7 +71,7 @@ export function roles(): Record<string, [string, string[]]> {
     national_admin: ['National Administrator', all.filter((p) => p !== 'roles.manage')],
     provincial_admin: ['Provincial Administrator', [...UNIT_ADMIN, 'org.manage']],
     district_admin: ['District Administrator', [...UNIT_ADMIN, 'org.manage']],
-    branch_admin: ['Branch Administrator', UNIT_ADMIN],
+    branch_admin: ['Section Administrator', UNIT_ADMIN],
     content_approver: ['Content approver', ['content.approve']],
     treasurer: ['Treasurer', ['members.view', 'finance.view', 'finance.record', 'finance.correct', 'finance.export', 'reports.view']],
     member: ['General Member', []],
@@ -105,7 +107,7 @@ export function rootUnitId(): number {
 /** System data required for the app to function (idempotent). */
 export function seedSystem(): void {
   Db.tx(() => {
-    for (const [n, rank] of [['National', 1], ['Province', 2], ['District', 3], ['Branch', 4]] as const) {
+    for (const [n, rank] of [['National', 1], ['Province', 2], ['District', 3], ['Section', 4]] as const) {
       Db.exec('INSERT INTO org_unit_types(name, level_rank) VALUES (?,?) ON CONFLICT DO NOTHING', [n, rank]);
     }
     const added = new Set<string>();
@@ -186,14 +188,14 @@ export async function seedDev(password = 'DevPass2026'): Promise<{ units: Record
   const units: Record<string, number> = {};
   type Node = [string, string, Node[]?];
   const tree: Node[] = [
-    ['DEV Province North', 'DVPN', [['DEV District Alpha', 'DVDA', [['DEV Branch Grace', 'DVBG'], ['DEV Branch Hope', 'DVBH']]], ['DEV District Beta', 'DVDB', [['DEV Branch Faith', 'DVBF']]]]],
-    ['DEV Province South', 'DVPS', [['DEV District Gamma', 'DVDG', [['DEV Branch Joy', 'DVBJ']]]]],
+    ['DEV Province North', 'DVPN', [['DEV District Alpha', 'DVDA', [['DEV Section Grace', 'DVBG'], ['DEV Section Hope', 'DVBH']]], ['DEV District Beta', 'DVDB', [['DEV Section Faith', 'DVBF']]]]],
+    ['DEV Province South', 'DVPS', [['DEV District Gamma', 'DVDG', [['DEV Section Joy', 'DVBJ']]]]],
   ];
   const rnd = seeded(2026);
   Db.tx(() => {
     const walk = (nodes: Node[], parent: number, depth: number) => {
       for (const n of nodes) {
-        const t = type(['Province', 'District', 'Branch'][depth]);
+        const t = type(['Province', 'District', 'Section'][depth]);
         const id = Number(Db.val('SELECT id FROM org_units WHERE code = ?', [n[1]])) || createUnit(t, parent, n[0], n[1]);
         units[n[1]] = id;
         if (n[2]?.length) walk(n[2], id, depth + 1);

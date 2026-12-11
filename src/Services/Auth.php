@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\{ApiException, Audit, Config, Db, Mailer, Policy, RateLimiter, Validator};
+use App\Services\Setup;
 
 final class Auth
 {
@@ -109,12 +110,15 @@ final class Auth
             'email' => 'required|email',
             'phone' => 'sometimes|nullable|string|max:40',
             'password' => 'required|password',
-            'unit_id' => 'required|int',
+            'unit_id' => 'sometimes|nullable|int',
             'client' => 'sometimes|in:web,mobile',
         ]);
-        $unit = Db::one("SELECT id, code FROM org_units WHERE id = ? AND status = 'active'", [$v['unit_id']]);
+        // The section is optional: without one the member starts at the top level and an administrator assigns a section later.
+        $unit = ($v['unit_id'] ?? null) === null
+            ? Db::one('SELECT id, code FROM org_units WHERE id = ?', [Setup::rootUnitId()])
+            : Db::one("SELECT id, code FROM org_units WHERE id = ? AND status = 'active'", [$v['unit_id']]);
         if (!$unit) {
-            throw new ApiException(422, 'Validation failed', ['unit_id' => ['Choose a valid branch.']]);
+            throw new ApiException(422, 'Validation failed', ['unit_id' => ['Choose a valid section.']]);
         }
         if (Db::one('SELECT 1 FROM users WHERE lower(email) = lower(?)', [$v['email']])) {
             throw new ApiException(422, 'Validation failed', ['email' => ['An account with this email already exists.']]);

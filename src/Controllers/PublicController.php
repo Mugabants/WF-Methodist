@@ -22,7 +22,7 @@ final class PublicController extends BaseController
         }
         $path = Db::val("SELECT path FROM org_units WHERE id = ? AND status = 'active'", [(int) $uid]);
         if (!$path) {
-            throw new ApiException(404, 'Branch not found.');
+            throw new ApiException(404, 'Section not found.');
         }
         return [" AND ? LIKE $targetPathCol || '%'", [$path]];
     }

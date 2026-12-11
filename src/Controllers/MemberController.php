@@ -81,6 +81,11 @@ final class MemberController extends BaseController
             $this->requireUnitIn($r->user, 'members.manage', $v['org_unit_id']);
         }
         Db::update('members', $id, $v);
+        if ($m['user_id'] && isset($v['org_unit_id']) && $v['org_unit_id'] !== (int) $m['org_unit_id']) {
+            // Keep the member role at the member's own section, so their news, events and directory follow the move.
+            Db::exec("UPDATE role_assignments SET org_unit_id = ? WHERE user_id = ? AND org_unit_id = ? AND role_id = (SELECT id FROM roles WHERE slug = 'member')",
+                [$v['org_unit_id'], (int) $m['user_id'], (int) $m['org_unit_id']]);
+        }
         if ($m['user_id'] && (isset($v['first_name']) || isset($v['last_name']))) {
             Db::update('users', (int) $m['user_id'], ['full_name' => ($v['first_name'] ?? $m['first_name']) . ' ' . ($v['last_name'] ?? $m['last_name'])]);
         }
@@ -103,7 +108,7 @@ final class MemberController extends BaseController
         $params = [];
         $rows = Db::all($this->listQuery($r, 'members.export', $params), $params);
         $out = fopen('php://temp', 'w+');
-        fputcsv($out, ['Membership number', 'First name', 'Last name', 'Email', 'Phone', 'Status', 'Branch', 'Joined'], escape: "");
+        fputcsv($out, ['Membership number', 'First name', 'Last name', 'Email', 'Phone', 'Status', 'Section', 'Joined'], escape: "");
         foreach ($rows as $row) {
             fputcsv($out, array_map([Members::class, 'csvSafe'], [$row['membership_number'], $row['first_name'], $row['last_name'], $row['email'], $row['phone'], $row['status'], $row['unit_name'], $row['joined_on']]), escape: "");
         }

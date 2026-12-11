@@ -288,7 +288,7 @@ function unitFilter(r: Req, col: string): [string, any[]] {
   const uid = r.q('unit_id');
   if (uid === null || uid === undefined || uid === '') return ['', []];
   const path = Db.val("SELECT path FROM org_units WHERE id = ? AND status = 'active'", [toInt(uid)]);
-  if (!truthy(path)) throw new ApiError(404, 'Branch not found.');
+  if (!truthy(path)) throw new ApiError(404, 'Section not found.');
   return [` AND ? LIKE ${col} || '%'`, [path]];
 }
 

@@ -189,6 +189,13 @@ check('new registration is a pending member with no admin permissions', ($j['dat
 check('duplicate email (case-insensitive) is rejected', $s === 422);
 [$s] = api('POST', '/auth/register', ['first_name' => 'Test', 'last_name' => 'Person', 'email' => 'x.person@example.test', 'password' => 'Goodpass123', 'unit_id' => 999999], null, [], [], '10.1.1.1');
 check('registration into unknown branch is rejected', $s === 422);
+[$s, $j] = api('POST', '/auth/register', ['first_name' => 'No', 'last_name' => 'Section', 'email' => 'no.section@example.test', 'password' => 'Goodpass123'], null, [], [], '10.1.1.3');
+$noSec = Db::one("SELECT m.id, m.org_unit_id, m.status, m.user_id FROM members m JOIN users u ON u.id = m.user_id WHERE u.email = 'no.section@example.test'");
+check('registration without a section is accepted, pending, at the top level', $s === 201 && $noSec && $noSec['status'] === 'pending' && (int) $noSec['org_unit_id'] === (int) Db::val('SELECT id FROM org_units WHERE parent_id IS NULL'), json_encode($j));
+[$s] = api('PATCH', '/admin/members/' . ($noSec['id'] ?? 0), ['org_unit_id' => unitId('DVBG'), 'status' => 'active'], $national());
+check('an administrator can later add the member to a section', $s === 200 && (int) Db::val('SELECT org_unit_id FROM members WHERE id = ?', [$noSec['id'] ?? 0]) === unitId('DVBG'));
+check("the member's role moves to the new section with them", (bool) Db::one("SELECT 1 FROM role_assignments ra JOIN roles r ON r.id = ra.role_id WHERE ra.user_id = ? AND r.slug = 'member' AND ra.org_unit_id = ?", [$noSec['user_id'] ?? 0, unitId('DVBG')]));
+check('the Branch level is now called Section', (bool) Db::one("SELECT 1 FROM org_unit_types WHERE name = 'Section'") && !Db::one("SELECT 1 FROM org_unit_types WHERE name = 'Branch'"));
 
 [$s] = api('GET', '/admin/members', [], $newTok);
 check('pending self-registered user cannot call admin APIs (403)', $s === 403);
@@ -283,12 +290,23 @@ check('super administrator role permissions are locked', $s === 403 || $s === 42
 check('branch admin cannot create organisational levels (403)', $s === 403);
 
 // Org management scope
-[$s, $j] = api('POST', '/admin/units', ['name' => 'DEV Branch New', 'code' => 'DVBN', 'type_id' => (int) Db::val("SELECT id FROM org_unit_types WHERE name='Branch'"), 'parent_id' => unitId('DVDA')], $district());
+[$s, $j] = api('POST', '/admin/units', ['name' => 'DEV Branch New', 'code' => 'DVBN', 'type_id' => (int) Db::val("SELECT id FROM org_unit_types WHERE name='Section'"), 'parent_id' => unitId('DVDA')], $district());
 check('district admin can create a branch inside own district', $s === 201);
-[$s] = api('POST', '/admin/units', ['name' => 'X', 'code' => 'DVBX', 'type_id' => (int) Db::val("SELECT id FROM org_unit_types WHERE name='Branch'"), 'parent_id' => unitId('DVDB')], $district());
+[$s] = api('POST', '/admin/units', ['name' => 'X', 'code' => 'DVBX', 'type_id' => (int) Db::val("SELECT id FROM org_unit_types WHERE name='Section'"), 'parent_id' => unitId('DVDB')], $district());
 check('district admin cannot create a branch in another district (403)', $s === 403);
 [$s] = api('POST', '/admin/units/' . unitId('DVDA') . '/move', ['parent_id' => unitId('DVBN')], $national());
 check('a unit cannot be moved beneath itself', $s === 422);
+[$s, $j] = api('POST', '/admin/units', ['name' => 'DEV Branch Gone', 'code' => 'DVGONE', 'type_id' => (int) Db::val("SELECT id FROM org_unit_types WHERE name='Section'"), 'parent_id' => unitId('DVDA')], $district());
+$goneId = (int) ($j['data']['id'] ?? 0);
+[$s] = api('DELETE', '/admin/units/' . $goneId, [], $branch());
+check('branch admin cannot remove a branch outside own branch (403)', $s === 403);
+[$s, $j] = api('DELETE', '/admin/units/' . unitId('DVDA'), [], $national());
+check('a unit with members or branches beneath it cannot be removed (409)', $s === 409 && str_contains($j['error']['message'] ?? '', 'Inactive'), json_encode($j));
+[$s] = api('DELETE', '/admin/units/' . (int) Db::val('SELECT id FROM org_units WHERE parent_id IS NULL'), [], $national());
+check('the top-level unit cannot be removed (422 or 403)', $s === 422 || $s === 403);
+[$s] = api('DELETE', '/admin/units/' . $goneId, [], $district());
+check('district admin can remove an empty branch in own district', $s === 200 && !Db::one('SELECT 1 FROM org_units WHERE id = ?', [$goneId]));
+check('removing a unit is written to the audit log', (bool) Db::one("SELECT 1 FROM audit_logs WHERE action = 'org.unit_deleted' AND entity_id = ?", [$goneId]));
 [$s] = api('POST', '/admin/unit-types', ['name' => 'Zone', 'level_rank' => 5], $national());
 check('hierarchy levels are configurable (national admin adds a level)', $s === 403 || $s === 201);
 
@@ -313,7 +331,7 @@ check('pagination meta', $s === 200 && $j['meta']['per_page'] === 2 && $j['meta'
 [$s, $j] = api('PATCH', "/admin/members/$aliceId", ['status' => 'suspended'], $branch());
 check('change member status', $s === 200 && $j['data']['status'] === 'suspended');
 [$s, $j, $res] = api('GET', '/admin/members/export', [], $branch());
-check('export members CSV in scope only', $s === 200 && str_contains($res->body, 'Alice') && !str_contains($res->body, 'DEV Branch Faith'));
+check('export members CSV in scope only', $s === 200 && str_contains($res->body, 'Alice') && !str_contains($res->body, 'DEV Section Faith'));
 $evil = mkFile("first_name,last_name,email,phone,unit_code\n=cmd|' /C calc'!A0,Evil,,,DVBG\n", 'm.csv');
 [$s, $j] = api('POST', '/admin/members/import', [], $branch(), [], ['file' => $evil]);
 check('import accepts formula-looking text but export neutralises it', $s === 201);
@@ -600,7 +618,7 @@ foreach (['/admin/finance/transactions', '/admin/finance/statement', '/admin/fin
 }
 [$s, $j] = api('GET', '/admin/finance/transactions', [], $branch(), ['per_page' => 200]);
 $units = array_unique(array_column($j['data'], 'unit_name'));
-check('branch admin sees only own branch finance', $units === ['DEV Branch Grace'], json_encode($units));
+check('branch admin sees only own branch finance', $units === ['DEV Section Grace'], json_encode($units));
 [$s, $j] = api('GET', '/admin/finance/transactions', [], $national(), ['per_page' => 200]);
 check('national admin sees finance across branches', count(array_unique(array_column($j['data'], 'unit_name'))) >= 2);
 

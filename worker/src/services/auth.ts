@@ -8,6 +8,7 @@ import { validate } from '../core/validator';
 import { hashPassword, needsRehash, randomHex, sha256, verifyPassword } from '../core/crypto';
 import { Policy } from '../core/policy';
 import { Members } from './members';
+import { Setup } from './setup';
 
 export const Auth = {
   hash: hashPassword,
@@ -101,11 +102,14 @@ export const Auth = {
       email: 'required|email',
       phone: 'sometimes|nullable|string|max:40',
       password: 'required|password',
-      unit_id: 'required|int',
+      unit_id: 'sometimes|nullable|int',
       client: 'sometimes|in:web,mobile',
     });
-    const unit = Db.one("SELECT id, code FROM org_units WHERE id = ? AND status = 'active'", [v.unit_id]);
-    if (!unit) throw new ApiError(422, 'Validation failed', { unit_id: ['Choose a valid branch.'] });
+    // The section is optional: without one the member starts at the top level and an administrator assigns a section later.
+    const unit = v.unit_id == null
+      ? Db.one('SELECT id, code FROM org_units WHERE id = ?', [Setup.rootUnitId()])
+      : Db.one("SELECT id, code FROM org_units WHERE id = ? AND status = 'active'", [v.unit_id]);
+    if (!unit) throw new ApiError(422, 'Validation failed', { unit_id: ['Choose a valid section.'] });
     if (Db.one('SELECT 1 FROM users WHERE lower(email) = lower(?)', [v.email])) {
       throw new ApiError(422, 'Validation failed', { email: ['An account with this email already exists.'] });
     }

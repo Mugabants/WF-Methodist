@@ -25,14 +25,14 @@
       return el('a', { class: 'l-event', href: '/app/#/guest/events/' + e.id },
         el('div', { class: 'datebox', 'aria-hidden': 'true' }, el('b', {}, d.getDate()), el('span', {}, d.toLocaleDateString(undefined, { month: 'short' }))),
         el('div', {}, el('h3', {}, e.title), el('p', {}, when(e.starts_at) + (e.location ? ' · ' + e.location : '')), el('div', { class: 'tag' }, tag)));
-    }) : [empty('No public events are planned right now. Members see all events for their branch.', '/app/#/login', 'Sign in')]));
+    }) : [empty('No public events are planned right now. Members see all events for their section.', '/app/#/login', 'Sign in')]));
   }).catch(() => $('l-events').replaceChildren(empty('Events could not be loaded.', '/app/#/guest/events', 'Try the events page')));
 
   get('/public/news?per_page=4').then((r) => {
     const list = r.data || [];
     $('l-news').replaceChildren(...(list.length ? list.map((a) => el('a', { class: 'l-news', href: '/app/#/guest/news/' + a.id },
       el('h3', {}, a.title), el('p', {}, a.body), el('div', { class: 'meta' }, ago(a.published_at) + (a.audience ? ' · ' + a.audience : ''))))
-      : [empty('No public news yet. Members get every notice for their branch.', '/app/#/register', 'Create an account')]));
+      : [empty('No public news yet. Members get every notice for their section.', '/app/#/register', 'Create an account')]));
     if (!list.length) $('l-news').classList.remove('l-list');
   }).catch(() => $('l-news').replaceChildren(empty('News could not be loaded.', '/app/#/guest/news', 'Try the news page')));
 })();
