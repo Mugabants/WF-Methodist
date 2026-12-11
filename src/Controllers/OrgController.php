@@ -17,7 +17,7 @@ final class OrgController extends BaseController
         $parts = implode(' OR ', array_fill(0, count($paths), 'o.path LIKE ?'));
         $rows = Db::all(
             "SELECT o.id, o.name, o.code, o.path, o.parent_id, o.status, o.email, o.phone, o.address, t.id AS type_id, t.name AS type_name, t.level_rank,
-                    (SELECT COUNT(*) FROM members m WHERE m.org_unit_id = o.id) AS direct_members
+                    (SELECT COUNT(*) FROM members m WHERE m.org_unit_id = o.id AND m.deleted_at IS NULL) AS direct_members
                FROM org_units o JOIN org_unit_types t ON t.id = o.type_id WHERE $parts ORDER BY o.path",
             array_map(fn($p) => $p . '%', $paths)
         );

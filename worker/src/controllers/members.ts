@@ -22,7 +22,7 @@ function listQuery(r: Req, perm: string): [string, any[]] {
   const params: any[] = [...scopeParams];
   let q = `SELECT m.id, m.membership_number, m.first_name, m.last_name, m.email, m.phone, m.status, m.joined_on, m.org_unit_id,
                   o.name AS unit_name, o.code AS unit_code, m.photo_attachment_id, (m.user_id IS NOT NULL) AS has_login
-             FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE ${scope}`;
+             FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE ${scope} AND m.deleted_at IS NULL`;
   const s = r.q('q');
   if (truthy(s)) {
     const like = `%${Db.likeEscape(String(s))}%`;
@@ -156,10 +156,16 @@ export function importCsv(r: Req): Res {
 
 export function stats(r: Req): Res {
   const [scope, p] = Policy.scopeWhere(r.u, 'members.view', 'o.path');
-  const by = Db.all(`SELECT m.status, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE ${scope} GROUP BY m.status`, p);
-  const byUnit = Db.all(`SELECT o.id, o.name, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE ${scope} AND m.status = 'active' GROUP BY o.id ORDER BY n DESC LIMIT 20`, p);
+  const by = Db.all(`SELECT m.status, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE ${scope} AND m.deleted_at IS NULL GROUP BY m.status`, p);
+  const byUnit = Db.all(`SELECT o.id, o.name, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE ${scope} AND m.deleted_at IS NULL AND m.status = 'active' GROUP BY o.id ORDER BY n DESC LIMIT 20`, p);
   const total = by.reduce((a, b) => a + Number(b.n), 0);
   return ok({ total, by_status: by, by_unit: byUnit });
+}
+
+export async function destroy(r: Req): Promise<Res> {
+  const mid = id(r);
+  scoped(r, 'members.manage', mid);
+  return ok({ id: mid, result: await Members.erase(r.u as any, mid) });
 }
 
 export function reissueCard(r: Req): Res {

@@ -14,9 +14,9 @@ final class ReportController extends BaseController
 
         [$ms, $mp] = Policy::scopeWhere($u, 'reports.view', 'o.path');
         $out['members'] = [
-            'by_status' => Db::all("SELECT m.status, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE $ms GROUP BY m.status", $mp),
-            'by_unit' => Db::all("SELECT o.name, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE $ms AND m.status = 'active' GROUP BY o.id ORDER BY n DESC LIMIT 12", $mp),
-            'joined_by_month' => Db::all("SELECT substr(m.joined_on,1,7) AS month, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE $ms AND m.joined_on >= ? GROUP BY month ORDER BY month", [...$mp, date('Y-m-01', strtotime('-11 months'))]),
+            'by_status' => Db::all("SELECT m.status, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE $ms AND m.deleted_at IS NULL GROUP BY m.status", $mp),
+            'by_unit' => Db::all("SELECT o.name, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE $ms AND m.deleted_at IS NULL AND m.status = 'active' GROUP BY o.id ORDER BY n DESC LIMIT 12", $mp),
+            'joined_by_month' => Db::all("SELECT substr(m.joined_on,1,7) AS month, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE $ms AND m.deleted_at IS NULL AND m.joined_on >= ? GROUP BY month ORDER BY month", [...$mp, date('Y-m-01', strtotime('-11 months'))]),
         ];
         $out['members']['total'] = array_sum(array_column($out['members']['by_status'], 'n'));
         $active = 0;

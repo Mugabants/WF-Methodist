@@ -168,6 +168,15 @@ final class UserController extends BaseController
         return $this->ok(Auth::profile($uid), 201);
     }
 
+    /** Delete a login account and the member record that goes with it. */
+    public function destroy(Request $r): Response
+    {
+        $uid = $this->id($r);
+        $this->targetUser($r, $uid);
+        $mid = (int) Db::val('SELECT id FROM members WHERE user_id = ?', [$uid]);
+        return $this->ok(['id' => $uid, 'result' => Members::erase($r->user, $mid)]);
+    }
+
     public function unassign(Request $r): Response
     {
         $a = Db::one('SELECT ra.*, ro.slug, o.path FROM role_assignments ra JOIN roles ro ON ro.id = ra.role_id JOIN org_units o ON o.id = ra.org_unit_id WHERE ra.id = ?', [$this->id($r)]);

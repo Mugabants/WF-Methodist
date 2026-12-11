@@ -163,9 +163,9 @@ export function dashboard(r: Req): Res {
   const since = addMonths(today(), -11).slice(0, 8) + '01';
   const [ms, mp] = Policy.scopeWhere(u, 'reports.view', 'o.path');
   const members: Row = {
-    by_status: Db.all(`SELECT m.status, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE ${ms} GROUP BY m.status`, mp),
-    by_unit: Db.all(`SELECT o.name, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE ${ms} AND m.status = 'active' GROUP BY o.id ORDER BY n DESC LIMIT 12`, mp),
-    joined_by_month: Db.all(`SELECT substr(m.joined_on,1,7) AS month, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE ${ms} AND m.joined_on >= ? GROUP BY month ORDER BY month`, [...mp, since]),
+    by_status: Db.all(`SELECT m.status, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE ${ms} AND m.deleted_at IS NULL GROUP BY m.status`, mp),
+    by_unit: Db.all(`SELECT o.name, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE ${ms} AND m.deleted_at IS NULL AND m.status = 'active' GROUP BY o.id ORDER BY n DESC LIMIT 12`, mp),
+    joined_by_month: Db.all(`SELECT substr(m.joined_on,1,7) AS month, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE ${ms} AND m.deleted_at IS NULL AND m.joined_on >= ? GROUP BY month ORDER BY month`, [...mp, since]),
   };
   members.total = members.by_status.reduce((a: number, b: Row) => a + Number(b.n), 0);
   members.active = Number(members.by_status.find((s: Row) => s.status === 'active')?.n ?? 0);

@@ -22,7 +22,7 @@ final class MemberController extends BaseController
         [$scope, $params] = Policy::scopeWhere($r->user, $perm, 'o.path');
         $sql = "SELECT m.id, m.membership_number, m.first_name, m.last_name, m.email, m.phone, m.status, m.joined_on, m.org_unit_id,
                        o.name AS unit_name, o.code AS unit_code, m.photo_attachment_id, (m.user_id IS NOT NULL) AS has_login
-                  FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE $scope";
+                  FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE $scope AND m.deleted_at IS NULL";
         if ($q = $r->q('q')) {
             $like = '%' . Db::likeEscape((string) $q) . '%';
             $sql .= " AND (m.first_name LIKE ? ESCAPE '\\' OR m.last_name LIKE ? ESCAPE '\\' OR m.membership_number LIKE ? ESCAPE '\\' OR m.email LIKE ? ESCAPE '\\' OR m.phone LIKE ? ESCAPE '\\')";
@@ -172,10 +172,17 @@ final class MemberController extends BaseController
     public function stats(Request $r): Response
     {
         [$scope, $p] = Policy::scopeWhere($r->user, 'members.view', 'o.path');
-        $by = Db::all("SELECT m.status, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE $scope GROUP BY m.status", $p);
-        $byUnit = Db::all("SELECT o.id, o.name, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE $scope AND m.status = 'active' GROUP BY o.id ORDER BY n DESC LIMIT 20", $p);
+        $by = Db::all("SELECT m.status, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE $scope AND m.deleted_at IS NULL GROUP BY m.status", $p);
+        $byUnit = Db::all("SELECT o.id, o.name, COUNT(*) AS n FROM members m JOIN org_units o ON o.id = m.org_unit_id WHERE $scope AND m.deleted_at IS NULL AND m.status = 'active' GROUP BY o.id ORDER BY n DESC LIMIT 20", $p);
         $total = array_sum(array_column($by, 'n'));
         return $this->ok(['total' => $total, 'by_status' => $by, 'by_unit' => $byUnit]);
+    }
+
+    public function destroy(Request $r): Response
+    {
+        $id = $this->id($r);
+        $this->scoped($r, 'members.manage', $id);
+        return $this->ok(['id' => $id, 'result' => Members::erase($r->user, $id)]);
     }
 
     public function reissueCard(Request $r): Response

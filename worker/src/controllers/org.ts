@@ -16,7 +16,7 @@ export function units(r: Req): Res {
   if (!paths.length) return ok([]);
   const rows = Db.all(
     `SELECT o.id, o.name, o.code, o.path, o.parent_id, o.status, o.email, o.phone, o.address, t.id AS type_id, t.name AS type_name, t.level_rank,
-            (SELECT COUNT(*) FROM members m WHERE m.org_unit_id = o.id) AS direct_members
+            (SELECT COUNT(*) FROM members m WHERE m.org_unit_id = o.id AND m.deleted_at IS NULL) AS direct_members
        FROM org_units o JOIN org_unit_types t ON t.id = o.type_id WHERE ${paths.map(() => 'o.path LIKE ?').join(' OR ')} ORDER BY o.path`,
     paths.map((p) => p + '%'),
   );
@@ -291,6 +291,14 @@ export function assign(r: Req): Res {
   requireUnitIn(r.u, 'users.manage', v.org_unit_id);
   grant(r.u, uid, v.role_id, v.org_unit_id);
   return ok(Auth.profile(uid), 201);
+}
+
+/** Delete a login account and the member record that goes with it. */
+export async function userDestroy(r: Req): Promise<Res> {
+  const uid = id(r);
+  targetUser(r, uid);
+  const mid = Number(Db.val('SELECT id FROM members WHERE user_id = ?', [uid]));
+  return ok({ id: uid, result: await Members.erase(r.u as any, mid) });
 }
 
 export function unassign(r: Req): Res {

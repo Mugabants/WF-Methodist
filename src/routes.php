@@ -88,6 +88,7 @@ return function (Router $r): void {
     $r->add('GET', '/admin/users', [UserController::class, 'index'], ['perm' => 'users.manage']);
     $r->add('POST', '/admin/users', [UserController::class, 'create'], ['perm' => 'users.manage']);
     $r->add('PATCH', '/admin/users/{id}', [UserController::class, 'update'], ['perm' => 'users.manage']);
+    $r->add('DELETE', '/admin/users/{id}', [UserController::class, 'destroy'], ['perm' => 'users.manage']);
     $r->add('POST', '/admin/users/{id}/roles', [UserController::class, 'assign'], ['perm' => 'users.manage']);
     $r->add('DELETE', '/admin/role-assignments/{id}', [UserController::class, 'unassign'], ['perm' => 'users.manage']);
     $r->add('GET', '/admin/roles', [UserController::class, 'roles'], ['perm' => 'users.manage']);
@@ -102,6 +103,7 @@ return function (Router $r): void {
     $r->add('POST', '/admin/members', [MemberController::class, 'create'], ['perm' => 'members.manage']);
     $r->add('GET', '/admin/members/{id}', [MemberController::class, 'show'], ['perm' => 'members.view']);
     $r->add('PATCH', '/admin/members/{id}', [MemberController::class, 'update'], ['perm' => 'members.manage']);
+    $r->add('DELETE', '/admin/members/{id}', [MemberController::class, 'destroy'], ['perm' => 'members.manage']);
     $r->add('POST', '/admin/members/{id}/photo', [MemberController::class, 'photo'], ['perm' => 'members.manage']);
     $r->add('POST', '/admin/members/{id}/card/reissue', [MemberController::class, 'reissueCard'], ['perm' => 'members.manage']);
 

@@ -1232,6 +1232,56 @@ foreach (['MAIL_DRIVER', 'MAIL_HOST', 'MAIL_PORT', 'MAIL_TIMEOUT'] as $k) {
 check('mail server outage does not break or reveal "forgot password"', $s === 200);
 
 /* ====================================================================== */
+section('Deleting members and accounts');
+[$s, $j] = api('POST', '/admin/members', ['first_name' => 'Delia', 'last_name' => 'Gone', 'org_unit_id' => $bg, 'email' => 'delia.gone@example.test'], $branch());
+$delia = (int) $j['data']['id'];
+[$s, $j] = api('DELETE', "/admin/members/$delia", [], $branch());
+check('a member with no payments is deleted outright', $s === 200 && ($j['data']['result'] ?? '') === 'deleted' && !Db::val('SELECT 1 FROM members WHERE id = ?', [$delia]));
+[$s] = api('GET', "/admin/members/$delia", [], $branch());
+check('a deleted member is gone (404)', $s === 404);
+
+[$s, $j] = api('POST', '/admin/members', ['first_name' => 'Patience', 'last_name' => 'Payer', 'org_unit_id' => $bg, 'phone' => '+263770000999'], $branch());
+$payer = (int) $j['data']['id'];
+[$s, $j] = api('POST', '/admin/finance/transactions', $tx(['member_id' => $payer]), $treasurer());
+$payTx = (int) ($j['data']['id'] ?? 0);
+[$s, $j] = api('DELETE', "/admin/members/$payer", [], $branch());
+$row = Db::one('SELECT first_name, phone, deleted_at FROM members WHERE id = ?', [$payer]);
+check('a member with payments is anonymised, not removed', $s === 200 && ($j['data']['result'] ?? '') === 'anonymised' && $row && $row['first_name'] === 'Deleted' && $row['phone'] === null && $row['deleted_at'] !== null, json_encode([$s, $j, $row]));
+check('her payment stays on the books', $payTx > 0 && (int) Db::val('SELECT member_id FROM financial_transactions WHERE id = ?', [$payTx]) === $payer);
+[$s, $j] = api('GET', '/admin/members', [], $branch(), ['per_page' => 200]);
+check('an anonymised member is hidden from the member list', !in_array($payer, array_map('intval', array_column($j['data'], 'id')), true));
+[$s] = api('GET', "/admin/members/$payer", [], $branch());
+check('an anonymised member cannot be opened (404)', $s === 404);
+
+[$s, $j] = api('POST', '/admin/users', ['first_name' => 'Olivia', 'last_name' => 'Old', 'email' => 'olivia.old@example.test', 'org_unit_id' => $bg, 'role' => 'content_approver'], $branch());
+$oli = (int) $j['data']['id'];
+$oliWelcome = array_values(array_filter(App\Core\Mailer::$outbox, fn ($m) => $m['to'] === 'olivia.old@example.test'));
+preg_match('/token=([a-f0-9]+)/', $oliWelcome[0]['body'] ?? '', $om);
+api('POST', '/auth/reset-password', ['token' => $om[1] ?? 'x', 'password' => 'OliviaPass1'], null, [], [], '10.2.9.7');
+[$s, $j] = api('POST', '/auth/login', ['email' => 'olivia.old@example.test', 'password' => 'OliviaPass1']);
+$oliTok = $j['data']['token'] ?? '';
+check('the account to delete can sign in first', $s === 200);
+[$s, $j] = api('DELETE', "/admin/users/$oli", [], $branch());
+check('an admin deletes an account', $s === 200, json_encode($j));
+[$s] = api('GET', '/me', [], $oliTok);
+check('a deleted account is signed out', $s === 401);
+[$s] = api('POST', '/auth/login', ['email' => 'olivia.old@example.test', 'password' => 'OliviaPass1']);
+check('a deleted account cannot sign in', $s === 401);
+check('a deleted account loses its roles and its member record', !Db::val('SELECT 1 FROM role_assignments WHERE user_id = ?', [$oli]) && !Db::val('SELECT 1 FROM members WHERE user_id = ?', [$oli]));
+[$s, $j] = api('GET', '/admin/users', [], $branch(), ['q' => 'olivia']);
+check('a deleted account is gone from Accounts and roles', $s === 200 && count($j['data']) === 0);
+[$s] = api('POST', '/admin/users', ['first_name' => 'Olivia', 'last_name' => 'Again', 'email' => 'olivia.old@example.test', 'org_unit_id' => $bg], $branch());
+check('the email address can be used again', $s === 201);
+$brUid = (int) Db::val("SELECT id FROM users WHERE email = 'dev.branch@example.test'");
+[$s] = api('DELETE', "/admin/users/$brUid", [], $branch());
+check('an admin cannot delete her own account (422)', $s === 422);
+$distUid = (int) Db::val("SELECT id FROM users WHERE email = 'dev.district@example.test'");
+[$s] = api('DELETE', "/admin/users/$distUid", [], $branch());
+check('a society president cannot delete someone above her (403)', $s === 403);
+[$s] = api('DELETE', "/admin/members/$payer", [], $member());
+check('an ordinary member cannot delete anyone (403)', $s === 403);
+
+/* ====================================================================== */
 section('Input hardening');
 if ($workerUrl === '') {
     $r = Request::make('POST', '/api/v1/auth/login', [], ['content-type' => 'application/json']);

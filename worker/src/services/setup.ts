@@ -5,6 +5,7 @@ import schema003 from '../../../database/schema_003_submissions.sql';
 import schema004 from '../../../database/schema_004_public_access.sql';
 import schema005 from '../../../database/schema_005_sections.sql';
 import schema006 from '../../../database/schema_006_offices.sql';
+import schema007 from '../../../database/schema_007_member_erase.sql';
 import { Config } from '../core/config';
 import { Db } from '../core/db';
 import { ApiError } from '../core/http';
@@ -22,6 +23,7 @@ const MIGRATIONS: [string, string][] = [
   ['schema_004_public_access.sql', schema004],
   ['schema_005_sections.sql', schema005],
   ['schema_006_offices.sql', schema006],
+  ['schema_007_member_erase.sql', schema007],
 ];
 
 export const PERMISSIONS: Record<string, string> = {

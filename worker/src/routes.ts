@@ -112,6 +112,7 @@ add('PUT', '/admin/info/{key}', O.updateInfo, perm('info.manage'));
 add('GET', '/admin/users', O.userIndex, perm('users.manage'));
 add('POST', '/admin/users', O.userCreate, perm('users.manage'));
 add('PATCH', '/admin/users/{id}', O.userUpdate, perm('users.manage'));
+add('DELETE', '/admin/users/{id}', O.userDestroy, perm('users.manage'));
 add('POST', '/admin/users/{id}/roles', O.assign, perm('users.manage'));
 add('DELETE', '/admin/role-assignments/{id}', O.unassign, perm('users.manage'));
 add('GET', '/admin/roles', O.roles, perm('users.manage'));
@@ -126,6 +127,7 @@ add('POST', '/admin/members/import', M.importCsv, perm('members.import'));
 add('POST', '/admin/members', M.create, perm('members.manage'));
 add('GET', '/admin/members/{id}', M.show, perm('members.view'));
 add('PATCH', '/admin/members/{id}', M.update, perm('members.manage'));
+add('DELETE', '/admin/members/{id}', M.destroy, perm('members.manage'));
 add('POST', '/admin/members/{id}/photo', M.photo, perm('members.manage'));
 add('POST', '/admin/members/{id}/card/reissue', M.reissueCard, perm('members.manage'));
 
