@@ -16,12 +16,17 @@ The screenshots use made-up example people and sections.
 | Ask the section to pray for me | [Part 4](#part-4--members-prayer-requests) |
 | Share news with my section | [Part 5](#share-news-an-event-or-a-document-with-your-section) |
 | Approve a new member | [Part 6](#approve-a-new-member) |
+| Put a member in her section | [Part 6](#put-a-member-in-her-section) |
+| Add many members from a spreadsheet | [Part 6](#add-many-members-from-a-spreadsheet) |
+| Delete a member | [Part 6](#delete-a-member) |
 | Send an announcement | [Part 7](#send-an-announcement) |
 | Create an event | [Part 7](#create-an-event) |
 | Approve what members sent in | [Part 8](#approve-what-members-sent-in) |
 | Record money received or spent | [Part 9](#step-1-record-a-transaction-treasurer) |
 | Approve a money entry | [Part 9](#step-2-approve-it-a-second-person) |
 | Give someone a leadership role | [Part 10](#b-create-an-account-and-give-a-role) |
+| Remove a section or district | [Part 10](#remove-or-move-a-section) |
+| Delete someone's account | [Part 10](#stop-or-delete-an-account) |
 
 **The three addresses**
 
@@ -41,12 +46,12 @@ The screenshots use made-up example people and sections.
 <img src="manual/m01-welcome.png" alt="Welcome page with the Create an account button outlined" width="300">
 
 3. Fill in your first and last name, your email address, your phone number (optional) and a password of at least 8 characters, with letters and numbers.
-4. Choose **your section** from the list. Ask your section leader if you are not sure which one.
+4. Choose **your section** from the list if you know it. If you are not sure, leave it on **I am not sure yet**: a leader will put you in the right section later.
 5. Tap **Create account**.
 
 <img src="manual/m02-register.png" alt="The Create an account form" width="300">
 
-6. Wait for your section leader to approve you. Until then you can sign in, but most pages stay locked. You will see the full app as soon as you are approved.
+6. Wait for a leader to approve you. Until then you can sign in, but most pages stay locked. You will see the full app as soon as you are approved.
 
 ### B. Sign in
 
@@ -175,7 +180,7 @@ Tap **More**, then **Financial summaries** to see the totals your leaders have p
 
 ## Part 6 · Leaders: signing in and managing members
 
-Leaders use **Administration** on a computer or tablet. You only see the menu items your role allows, and only for your own section, district or province.
+Leaders use **Administration** on a computer, tablet or phone. On a phone, tap the **☰** button at the top left to open the menu; lists show as cards you can scroll through. You only see the menu items your role allows, and only for your own section, district or province.
 
 ### Sign in to Administration
 
@@ -192,10 +197,18 @@ Leaders use **Administration** on a computer or tablet. You only see the menu it
 
 1. Click **Members**.
 2. Set **Status** to **Pending** to see who is waiting.
-3. Click the person's name to open **Edit member**.
+3. Click the person's name, then click **Edit member**.
 4. Change **Membership status** to **Active** and click **Save changes**. They can now use the whole app.
 
 ![The Members list with the Status filter](manual/a03-members.png)
+
+### Put a member in her section
+
+New members may sign up without choosing a section. They are then listed under the national office until a leader moves them.
+
+1. Click **Members** and click the person's name.
+2. Click **Edit member**.
+3. Under **Section or district**, choose her section and click **Save changes**. Her membership moves to that section, and that section's leaders can now see and approve her.
 
 ### Add a member yourself
 
@@ -204,7 +217,30 @@ Leaders use **Administration** on a computer or tablet. You only see the menu it
 
 ![The Add member form](manual/a04-member-add.png)
 
-> Tip: use **Export CSV** to download the list as a spreadsheet, or **Import CSV** to add many members at once.
+> Tip: use **Export CSV** to download the list as a spreadsheet.
+
+### Add many members from a spreadsheet
+
+1. Click **Members**, then **Import CSV**.
+2. Click **Download sample CSV** and open the file in Excel or Google Sheets.
+3. Replace the two example rows with your members, one per row. Keep the first row (the column names) as it is.
+4. Fill in **first_name**, **last_name** and **unit_code** for everyone. The codes you can use are listed under **Section and district codes you can use**. **email**, **phone** and **status** are optional; an empty status means Active.
+5. Save the file as CSV, choose it under **CSV file** and click **Import**.
+
+![The Import members window with Download sample CSV outlined](manual/a11-import.png)
+
+If any row has a problem, nothing is imported and you see which lines to fix. Importing adds member records only; it does not create sign-in accounts.
+
+### Delete a member
+
+Use this only for someone added by mistake or who asks to be removed. For someone who has left, set her status to **Inactive** instead.
+
+1. Click **Members** and click the person's name.
+2. Click **Delete**, then **Delete member** to confirm.
+
+![A member's window with the Delete button outlined](manual/a12-member-delete.png)
+
+Her name and contact details are erased for good, together with her sign-in account if she has one. Any payments she made stay in the books without her name, so the totals still add up. This cannot be undone.
 
 ## Part 7 · Leaders: announcements and events
 
@@ -321,16 +357,20 @@ Do these once, in this order:
 2. Choose the type (Province, District or Section), type the name and a short code, and choose which unit it belongs to.
 3. Save. Repeat for each one.
 
-![The Organisation page](manual/o01-organisation.png)
+### Remove or move a section
+
+- To put a section under a different district, click **Move** next to it, choose the new district and click **Move**.
+- To remove a section or district, click **Remove** next to it and confirm. You can only remove one that is empty: no members, sub-units, leaders, news, events or money records. If it is still in use, move those first, or click **Edit** and set its status to **Inactive** instead.
+
+![The Organisation page with Remove outlined](manual/o01-organisation.png)
 
 ### B. Create an account and give a role
 
 1. Click **Accounts and roles**, then **Create account**.
 2. Type the person's name and email address and save.
-3. Click **Roles** next to their name.
-4. Choose the **role** and the **section, district or province** it applies to, then click **Assign role**.
-
-![Accounts and roles, with Roles and Deactivate next to each person](manual/o02-users.png)
+3. The person gets an email with a link to **choose her own password**. The link works for 7 days; after that she can use **Forgot your password?** on the sign-in page. If the email could not be sent, you are shown a **temporary password** once instead: give it to her, and she must change it the first time she signs in.
+4. Click **Roles** next to their name.
+5. Choose the **role** and the **section, district or province** it applies to, then click **Assign role**.
 
 Roles are named after the offices women hold in the Fellowship. A role applies to one unit and everything under it, so a District President gives the same office to the district's leader as a Society President does to a section's leader.
 
@@ -349,7 +389,14 @@ Roles are named after the offices women hold in the Fellowship. A role applies t
 
 Money always needs two people: the Treasurer records an entry and the President or Vice-President approves it. Anyone who can approve money can appoint a Treasurer, but nobody can approve an entry they recorded themselves.
 
-To stop someone signing in, click **Deactivate** next to their account. You cannot deactivate yourself.
+### Stop or delete an account
+
+- To stop someone signing in for now, click **Deactivate** next to her account. You can switch her back on later.
+- To remove someone for good, click **Delete**, then **Delete account**. Her account and member record are erased; any payments she made stay in the books without her name. Her email address can then be used again.
+
+You cannot deactivate or delete yourself, or anyone who holds rights you do not have.
+
+![Accounts and roles, with Delete outlined](manual/o02-users.png)
 
 ### C. See who did what
 
@@ -363,6 +410,9 @@ Click **Audit log** to see every important change: who made it and when. It cann
 | --- | --- |
 | "Most pages are locked" | Your account is waiting for approval. Ask your section leader. |
 | I can't sign in | Check your email address, then use **Forgot your password?** |
+| My "set your password" link has expired | Use **Forgot your password?** on the sign-in page to get a new link. |
+| A new member is not in any section | She signed up without one. Open her record and choose her section (Part 6). |
+| "… still has members. Move or remove those first" | That section is in use. Move its members first, or set it to Inactive instead of removing it. |
 | No reset email | Look in Spam. Wait a few minutes. Ask again (up to 5 times an hour). |
 | "Too many attempts" | Wait 15 minutes and try again. |
 | A menu item is missing | Your role does not include it. Ask your Super Administrator. |
