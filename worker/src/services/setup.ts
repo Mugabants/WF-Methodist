@@ -4,6 +4,7 @@ import schema002 from '../../../database/schema_002_directory_prayer.sql';
 import schema003 from '../../../database/schema_003_submissions.sql';
 import schema004 from '../../../database/schema_004_public_access.sql';
 import schema005 from '../../../database/schema_005_sections.sql';
+import schema006 from '../../../database/schema_006_offices.sql';
 import { Config } from '../core/config';
 import { Db } from '../core/db';
 import { ApiError } from '../core/http';
@@ -20,6 +21,7 @@ const MIGRATIONS: [string, string][] = [
   ['schema_003_submissions.sql', schema003],
   ['schema_004_public_access.sql', schema004],
   ['schema_005_sections.sql', schema005],
+  ['schema_006_offices.sql', schema006],
 ];
 
 export const PERMISSIONS: Record<string, string> = {
@@ -47,20 +49,29 @@ export const PERMISSIONS: Record<string, string> = {
   'content.approve': 'Approve news, events and documents submitted by members',
 };
 
-const UNIT_ADMIN = [
-  'members.view', 'members.manage', 'members.import', 'members.export', 'users.manage', 'announcements.manage',
-  'events.manage', 'events.checkin', 'finance.view', 'finance.record', 'finance.approve', 'finance.correct',
-  'finance.publish', 'finance.export', 'documents.manage', 'reports.view', 'prayers.moderate', 'content.approve',
+/** What an elected President (or her Vice-President) can do in her unit: everything except recording money. */
+const PRESIDENT = [
+  'members.view', 'members.manage', 'members.import', 'members.export', 'users.manage', 'org.manage', 'announcements.manage',
+  'events.manage', 'events.checkin', 'finance.view', 'finance.approve', 'finance.publish', 'finance.export',
+  'documents.manage', 'reports.view', 'prayers.moderate', 'content.approve',
+];
+const SECRETARY = [
+  'members.view', 'members.manage', 'members.import', 'members.export', 'announcements.manage', 'events.manage',
+  'events.checkin', 'documents.manage', 'reports.view',
 ];
 
 export const ROLE_DESCRIPTIONS: Record<string, string> = {
-  super_admin: 'Full control of the whole organisation, including changing what each role is allowed to do.',
-  national_admin: 'Runs the whole organisation: members, finance, news, events, documents, accounts and the list of provinces, districts and sections. Cannot change what roles are allowed to do.',
-  provincial_admin: 'Runs one province and everything in it: members, finance, news, events, documents and accounts, and can add or change its districts and sections.',
-  district_admin: 'Runs one district and its sections: members, finance, news, events, documents and accounts, and can add or change its sections.',
-  branch_admin: 'Runs one section: members, finance, news, events, documents and accounts. Approves member submissions and moderates prayer requests.',
-  content_approver: 'Reviews the news, events and documents members submit, and publishes or rejects them. No access to members or finance.',
+  super_admin: 'Technical account with full control, including changing what each role is allowed to do. For setup and emergencies.',
+  national_admin: 'Leads the whole Unit: approves members, money and member submissions, runs news, events and documents, gives out roles and keeps the list of districts, circuits and societies. Does not record money.',
+  provincial_admin: 'Leads one province and everything in it, with the same rights as a District President. Only needed if your Unit uses provinces.',
+  district_admin: 'Leads one district and its circuits and societies: approves members, money and member submissions, runs news and events, and gives out roles. Does not record money.',
+  branch_admin: 'Leads one society: approves members, money and member submissions, runs news and events, and gives out roles. Does not record money.',
+  vice_president: 'Deputy to the President at her level, with the same rights, so approvals do not wait when the President is away. Does not record money.',
+  secretary: 'Keeps the register and notices: adds, edits, imports and exports members, and runs news, events, check-in and documents. No access to money or accounts.',
   treasurer: 'Records and corrects payments and other finance entries, exports finance reports and can look up members. Cannot approve finance entries.',
+  coordinator: 'Runs meetings, seminars and projects: events, check-in, news and documents. No access to members, money or accounts.',
+  auditor: 'Checks the books for a Finance Committee: reads and exports finance records and sees reports. Cannot change anything.',
+  content_approver: 'Reviews the news, events and documents members submit, and publishes or rejects them. No access to members or finance.',
   member: 'Uses the member app: reads news, signs up for events, carries a membership card and submits items for approval.',
 };
 
@@ -68,13 +79,17 @@ export function roles(): Record<string, [string, string[]]> {
   const all = Object.keys(PERMISSIONS);
   return {
     super_admin: ['Super Administrator', all],
-    national_admin: ['National Administrator', all.filter((p) => p !== 'roles.manage')],
-    provincial_admin: ['Provincial Administrator', [...UNIT_ADMIN, 'org.manage']],
-    district_admin: ['District Administrator', [...UNIT_ADMIN, 'org.manage']],
-    branch_admin: ['Section Administrator', UNIT_ADMIN],
-    content_approver: ['Content approver', ['content.approve']],
+    national_admin: ['Connexional President', all.filter((p) => !['roles.manage', 'finance.record', 'finance.correct'].includes(p))],
+    provincial_admin: ['Provincial President', PRESIDENT],
+    district_admin: ['District President', PRESIDENT],
+    branch_admin: ['Society President', PRESIDENT],
+    vice_president: ['Vice-President', PRESIDENT],
+    secretary: ['Secretary', SECRETARY],
     treasurer: ['Treasurer', ['members.view', 'finance.view', 'finance.record', 'finance.correct', 'finance.export', 'reports.view']],
-    member: ['General Member', []],
+    coordinator: ['Programme Coordinator', ['events.manage', 'events.checkin', 'announcements.manage', 'documents.manage']],
+    auditor: ['Auditor', ['finance.view', 'finance.export', 'reports.view']],
+    content_approver: ['Content approver', ['content.approve']],
+    member: ['Member', []],
   };
 }
 

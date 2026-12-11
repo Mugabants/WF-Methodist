@@ -192,7 +192,11 @@ function grant(actor: Row & { id: number }, uid: number, roleId: number, unitId:
   if (!role) throw new ApiError(422, 'Validation failed', { role_id: ['Unknown role.'] });
   const perms = Db.all('SELECT p.name FROM permission_role pr JOIN permissions p ON p.id = pr.permission_id WHERE pr.role_id = ?', [roleId]).map((x) => x.name);
   for (const p of perms) {
-    if (!Policy.canIn(actor, p, unitId)) throw new ApiError(403, 'You cannot assign a role that carries permissions you do not hold.');
+    // Whoever approves money may appoint the people who record it (the Treasurer). The maker-checker
+    // rule still stops anyone approving an entry they recorded themselves.
+    const held = Policy.canIn(actor, p, unitId)
+      || (['finance.record', 'finance.correct'].includes(p) && Policy.canIn(actor, 'finance.approve', unitId));
+    if (!held) throw new ApiError(403, 'You cannot assign a role that carries permissions you do not hold.');
   }
   Db.tx(() => {
     Db.exec('INSERT INTO role_assignments(user_id, role_id, org_unit_id, created_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING', [uid, roleId, unitId, now()]);
@@ -228,7 +232,10 @@ export async function userCreate(r: Req): Promise<Res> {
     return newId;
   });
   if (role) grant(r.u, uid, Number(role.id), Number(u.id));
-  return ok({ id: uid, temporary_password: temp, note: 'Shown once. The user must change it at first sign-in.' }, 201);
+  // The new user chooses her own password from an emailed link. Only if the email cannot be sent does the
+  // administrator get the temporary password to pass on instead.
+  if (await Auth.sendWelcome(uid)) return ok({ id: uid, email_sent: true }, 201);
+  return ok({ id: uid, email_sent: false, temporary_password: temp, note: 'Shown once. The user must change it at first sign-in.' }, 201);
 }
 
 export function userUpdate(r: Req): Res {

@@ -176,6 +176,23 @@ final class Auth
         Audit::log($user, 'auth.password_reset_requested', 'user', (int) $user['id']);
     }
 
+    /** Email a new account holder a link to choose her own password. Returns false if the email could not be sent. */
+    public static function sendWelcome(int $userId): bool
+    {
+        $user = Db::one('SELECT id, email, full_name FROM users WHERE id = ?', [$userId]);
+        if (!$user) {
+            return false;
+        }
+        $token = bin2hex(random_bytes(24));
+        Db::insert('password_resets', [
+            'user_id' => $user['id'],
+            'token_hash' => hash('sha256', $token),
+            'expires_at' => date('Y-m-d H:i:s', time() + 7 * 86400),
+        ]);
+        $base = rtrim(Config::get('APP_URL', 'http://localhost:8080'), '/');
+        return Mailer::send($user['email'], 'Set your password', "Hello {$user['full_name']},\nAn account has been made for you. Your sign-in email is {$user['email']}.\nChoose your password with this link within 7 days: $base/app/#/reset?token=$token\nIf the link has expired, use \"Forgot password\" on the sign-in page.");
+    }
+
     public static function reset(array $in): void
     {
         $v = Validator::validate($in, ['token' => 'required|string|max:100', 'password' => 'required|password']);

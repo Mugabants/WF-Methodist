@@ -150,6 +150,16 @@ export const Auth = {
     Audit.log(user as any, 'auth.password_reset_requested', 'user', Number(user.id));
   },
 
+  /** Email a new account holder a link to choose her own password. Returns false if the email could not be sent. */
+  async sendWelcome(userId: number): Promise<boolean> {
+    const user = Db.one('SELECT id, email, full_name FROM users WHERE id = ?', [userId]);
+    if (!user) return false;
+    const token = randomHex(24);
+    Db.insert('password_resets', { user_id: user.id, token_hash: await sha256(token), expires_at: fmt(Date.now() + 7 * 86400000) });
+    const base = (Config.get('APP_URL', 'http://localhost:8787') ?? '').replace(/\/+$/, '');
+    return Mailer.send(user.email, 'Set your password', `Hello ${user.full_name},\nAn account has been made for you. Your sign-in email is ${user.email}.\nChoose your password with this link within 7 days: ${base}/app/#/reset?token=${token}\nIf the link has expired, use "Forgot password" on the sign-in page.`);
+  },
+
   async reset(input: Row): Promise<void> {
     const v = validate(input, { token: 'required|string|max:100', password: 'required|password' });
     const row = Db.one('SELECT id, user_id FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?', [await sha256(v.token), now()]);

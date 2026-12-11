@@ -65,7 +65,12 @@ final class UserController extends BaseController
             }
             $this->grant($r->user, $uid, (int) $role['id'], (int) $unit['id']);
         }
-        return $this->ok(['id' => $uid, 'temporary_password' => $temp, 'note' => 'Shown once. The user must change it at first sign-in.'], 201);
+        // The new user chooses her own password from an emailed link. Only if the email cannot be sent does the
+        // administrator get the temporary password to pass on instead.
+        if (Auth::sendWelcome($uid)) {
+            return $this->ok(['id' => $uid, 'email_sent' => true], 201);
+        }
+        return $this->ok(['id' => $uid, 'email_sent' => false, 'temporary_password' => $temp, 'note' => 'Shown once. The user must change it at first sign-in.'], 201);
     }
 
     public function update(Request $r): Response
@@ -140,7 +145,11 @@ final class UserController extends BaseController
         }
         $perms = array_column(Db::all('SELECT p.name FROM permission_role pr JOIN permissions p ON p.id = pr.permission_id WHERE pr.role_id = ?', [$roleId]), 'name');
         foreach ($perms as $p) {
-            if (!Policy::canIn($actor, $p, $unitId)) {
+            // Whoever approves money may appoint the people who record it (the Treasurer). The maker-checker
+            // rule still stops anyone approving an entry they recorded themselves.
+            $held = Policy::canIn($actor, $p, $unitId)
+                || (in_array($p, ['finance.record', 'finance.correct'], true) && Policy::canIn($actor, 'finance.approve', $unitId));
+            if (!$held) {
                 throw new ApiException(403, 'You cannot assign a role that carries permissions you do not hold.');
             }
         }

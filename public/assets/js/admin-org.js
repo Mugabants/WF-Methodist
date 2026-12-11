@@ -82,7 +82,7 @@
   /* ---------------- accounts and roles ---------------- */
   A.route('/users', { title: 'Accounts and roles', perm: 'users.manage', async render(box) {
     const st = { q: '', page: 1 }, q = input({ type: 'search', placeholder: 'Name or email', 'aria-label': 'Search accounts' }), body = h('div', { class: 'panel-body flush' });
-    let roleInfo = null, slugInfo = new Map(); // role name -> description, role slug -> description
+    let roleInfo = null, slugInfo = new Map(), roleList = []; // role name -> description, role slug -> description, all roles
     /** A line under a role picker that says what the chosen role does, kept in step with the picker. */
     function roleAbout(selectEl, describe) {
       const el = h('p', { class: 'small muted role-about', 'aria-live': 'polite' });
@@ -96,11 +96,11 @@
       try {
         if (!roleInfo) {
           const all = await api.get('/admin/roles').then((x) => x.data).catch(() => []);
-          roleInfo = new Map(all.map((ro) => [ro.name, ro.description])); slugInfo = new Map(all.map((ro) => [ro.slug, ro.description]));
+          roleInfo = new Map(all.map((ro) => [ro.name, ro.description])); slugInfo = new Map(all.map((ro) => [ro.slug, ro.description])); roleList = all;
         }
         const r = await api.get('/admin/users', st);
         mount(body, r.data.length ? h('div', { class: 'table-wrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Name', 'Email', 'Section', 'Roles', 'Status', ''].map((c) => h('th', {}, c)))),
-          h('tbody', {}, r.data.map((u) => h('tr', {}, h('td', {}, u.full_name), h('td', { class: 'small' }, u.email), h('td', {}, u.unit_name), h('td', { class: 'small' }, u.roles ? u.roles.split(', ').map((n, i) => [i ? ', ' : null, A.roleTag(n, roleInfo.get(n))]) : A.roleTag('Member', roleInfo.get('General Member'))), h('td', {}, badge(u.is_active ? 'active' : 'inactive')),
+          h('tbody', {}, r.data.map((u) => h('tr', {}, h('td', {}, u.full_name), h('td', { class: 'small' }, u.email), h('td', {}, u.unit_name), h('td', { class: 'small' }, u.roles ? u.roles.split(', ').map((n, i) => [i ? ', ' : null, A.roleTag(n, roleInfo.get(n))]) : A.roleTag('Member', slugInfo.get('member'))), h('td', {}, badge(u.is_active ? 'active' : 'inactive')),
             h('td', {}, h('div', { class: 'row' }, h('button', { class: 'btn ghost sm', onclick: () => roleForm(u) }, 'Roles'), u.id !== A.me.id ? h('button', { class: 'btn ghost sm', onclick: () => confirmDialog({ title: u.is_active ? 'Deactivate this account?' : 'Reactivate this account?', message: u.is_active ? u.full_name + ' will be signed out and unable to sign in. Their records are kept.' : u.full_name + ' will be able to sign in again.', confirmLabel: u.is_active ? 'Deactivate' : 'Reactivate', danger: u.is_active, onConfirm: async () => { await api.patch('/admin/users/' + u.id, { is_active: !u.is_active }); toast('Updated.'); load(); } }) }, u.is_active ? 'Deactivate' : 'Reactivate') : null))))))) : empty('No accounts found', 'Try a different search.', null, 'users'), pager(r.meta, (p) => { st.page = p; load(); }));
       } catch (e) { mount(body, errorBox(e, load)); }
     }
@@ -113,12 +113,12 @@
         actions: (close) => [h('button', { class: 'btn ghost', onclick: () => { close(); load(); } }, 'Close'), h('button', { class: 'btn', onclick: async (e) => { await busy(e.currentTarget, async () => { try { const r = await api.post('/admin/users/' + u.id + '/roles', { role_id: Number(sel.value), org_unit_id: Number(unit.value) }); out.replaceChildren(h('div', { class: 'alert ok' }, 'Role assigned.'), h('ul', {}, r.data.roles.map((x) => h('li', {}, A.roleTag(x.role_name, x.role_description), ' · ' + x.unit_name, x.role !== 'member' ? h('button', { class: 'btn ghost sm', onclick: async () => { try { await api.del('/admin/role-assignments/' + x.assignment_id); toast('Removed.'); close(); load(); } catch (ex) { toast(ex.message, 'error'); } } }, 'Remove') : null)))); } catch (x) { out.replaceChildren(h('div', { class: 'alert error' }, x.message)); } }); } }, 'Assign role')] });
     }
     function createForm() {
-      const roles = [['', 'Member only'], ['content_approver', 'Content approver'], ['treasurer', 'Treasurer'], ['branch_admin', 'Section Administrator'], ['district_admin', 'District Administrator'], ['provincial_admin', 'Provincial Administrator'], ['national_admin', 'National Administrator']];
+      const roles = [['', 'Member only'], ...roleList.filter((ro) => !['member', 'super_admin'].includes(ro.slug)).map((ro) => [ro.slug, ro.name])];
       const f = { first_name: input({}), last_name: input({}), email: input({ type: 'email' }), org_unit_id: A.unitSelect('users.manage', ''), role: select(roles, '') };
       const fm = h('form', { class: 'form-grid', onsubmit: (e) => e.preventDefault() }, named('first_name', field('First name', f.first_name)), named('last_name', field('Last name', f.last_name)), named('email', field('Email', f.email)), named('org_unit_id', field('Section', f.org_unit_id)), named('role', field('Role', f.role)));
       modal({ title: 'Create account', body: [fm, roleAbout(f.role, (v) => slugInfo.get(v || 'member'))], actions: (close) => [h('button', { class: 'btn ghost', onclick: close }, 'Cancel'), h('button', { class: 'btn', onclick: async (e) => { await busy(e.currentTarget, async () => { try {
         const r = await api.post('/admin/users', { first_name: f.first_name.value, last_name: f.last_name.value, email: f.email.value, org_unit_id: Number(f.org_unit_id.value), role: f.role.value || null });
-        close(); load(); modal({ title: 'Account created', body: [h('p', {}, 'Give this temporary password to the person. It is shown only once and must be changed at first sign-in.'), h('p', {}, h('code', { style: 'font-size:1.2rem;user-select:all' }, r.data.temporary_password))], actions: (c2) => [h('button', { class: 'btn', onclick: c2 }, 'Done')] });
+        close(); load(); modal({ title: 'Account created', body: r.data.email_sent ? [h('p', {}, 'We have emailed ' + f.email.value + ' a link to choose a password. The link works for 7 days; after that they can use "Forgot password" on the sign-in page.')] : [h('div', { class: 'alert error' }, 'The email could not be sent.'), h('p', {}, 'Give this temporary password to the person instead. It is shown only once and must be changed at first sign-in.'), h('p', {}, h('code', { style: 'font-size:1.2rem;user-select:all' }, r.data.temporary_password))], actions: (c2) => [h('button', { class: 'btn', onclick: c2 }, 'Done')] });
       } catch (x) { A.formErrors(fm, x); } }); } }, 'Create account')] });
     }
     const apply = debounce(() => { st.q = q.value; st.page = 1; load(); }); q.addEventListener('input', apply);

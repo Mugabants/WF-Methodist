@@ -32,21 +32,31 @@ final class Setup
         'content.approve' => 'Approve news, events and documents submitted by members',
     ];
 
-    private const UNIT_ADMIN = [
-        'members.view', 'members.manage', 'members.import', 'members.export', 'users.manage', 'announcements.manage',
-        'events.manage', 'events.checkin', 'finance.view', 'finance.record', 'finance.approve', 'finance.correct',
-        'finance.publish', 'finance.export', 'documents.manage', 'reports.view', 'prayers.moderate', 'content.approve',
+    /** What an elected President (or her Vice-President) can do in her unit: everything except recording money. */
+    private const PRESIDENT = [
+        'members.view', 'members.manage', 'members.import', 'members.export', 'users.manage', 'org.manage', 'announcements.manage',
+        'events.manage', 'events.checkin', 'finance.view', 'finance.approve', 'finance.publish', 'finance.export',
+        'documents.manage', 'reports.view', 'prayers.moderate', 'content.approve',
+    ];
+
+    private const SECRETARY = [
+        'members.view', 'members.manage', 'members.import', 'members.export', 'announcements.manage', 'events.manage',
+        'events.checkin', 'documents.manage', 'reports.view',
     ];
 
     /** Plain-language summary of each built-in role, shown to administrators when they hover over a role. */
     public const ROLE_DESCRIPTIONS = [
-        'super_admin' => 'Full control of the whole organisation, including changing what each role is allowed to do.',
-        'national_admin' => 'Runs the whole organisation: members, finance, news, events, documents, accounts and the list of provinces, districts and sections. Cannot change what roles are allowed to do.',
-        'provincial_admin' => 'Runs one province and everything in it: members, finance, news, events, documents and accounts, and can add or change its districts and sections.',
-        'district_admin' => 'Runs one district and its sections: members, finance, news, events, documents and accounts, and can add or change its sections.',
-        'branch_admin' => 'Runs one section: members, finance, news, events, documents and accounts. Approves member submissions and moderates prayer requests.',
-        'content_approver' => 'Reviews the news, events and documents members submit, and publishes or rejects them. No access to members or finance.',
+        'super_admin' => 'Technical account with full control, including changing what each role is allowed to do. For setup and emergencies.',
+        'national_admin' => 'Leads the whole Unit: approves members, money and member submissions, runs news, events and documents, gives out roles and keeps the list of districts, circuits and societies. Does not record money.',
+        'provincial_admin' => 'Leads one province and everything in it, with the same rights as a District President. Only needed if your Unit uses provinces.',
+        'district_admin' => 'Leads one district and its circuits and societies: approves members, money and member submissions, runs news and events, and gives out roles. Does not record money.',
+        'branch_admin' => 'Leads one society: approves members, money and member submissions, runs news and events, and gives out roles. Does not record money.',
+        'vice_president' => 'Deputy to the President at her level, with the same rights, so approvals do not wait when the President is away. Does not record money.',
+        'secretary' => 'Keeps the register and notices: adds, edits, imports and exports members, and runs news, events, check-in and documents. No access to money or accounts.',
         'treasurer' => 'Records and corrects payments and other finance entries, exports finance reports and can look up members. Cannot approve finance entries.',
+        'coordinator' => 'Runs meetings, seminars and projects: events, check-in, news and documents. No access to members, money or accounts.',
+        'auditor' => 'Checks the books for a Finance Committee: reads and exports finance records and sees reports. Cannot change anything.',
+        'content_approver' => 'Reviews the news, events and documents members submit, and publishes or rejects them. No access to members or finance.',
         'member' => 'Uses the member app: reads news, signs up for events, carries a membership card and submits items for approval.',
     ];
 
@@ -55,13 +65,17 @@ final class Setup
         $all = array_keys(self::PERMISSIONS);
         return [
             'super_admin' => ['Super Administrator', $all],
-            'national_admin' => ['National Administrator', array_values(array_diff($all, ['roles.manage']))],
-            'provincial_admin' => ['Provincial Administrator', [...self::UNIT_ADMIN, 'org.manage']],
-            'district_admin' => ['District Administrator', [...self::UNIT_ADMIN, 'org.manage']],
-            'branch_admin' => ['Section Administrator', self::UNIT_ADMIN],
-            'content_approver' => ['Content approver', ['content.approve']],
+            'national_admin' => ['Connexional President', array_values(array_diff($all, ['roles.manage', 'finance.record', 'finance.correct']))],
+            'provincial_admin' => ['Provincial President', self::PRESIDENT],
+            'district_admin' => ['District President', self::PRESIDENT],
+            'branch_admin' => ['Society President', self::PRESIDENT],
+            'vice_president' => ['Vice-President', self::PRESIDENT],
+            'secretary' => ['Secretary', self::SECRETARY],
             'treasurer' => ['Treasurer', ['members.view', 'finance.view', 'finance.record', 'finance.correct', 'finance.export', 'reports.view']],
-            'member' => ['General Member', []],
+            'coordinator' => ['Programme Coordinator', ['events.manage', 'events.checkin', 'announcements.manage', 'documents.manage']],
+            'auditor' => ['Auditor', ['finance.view', 'finance.export', 'reports.view']],
+            'content_approver' => ['Content approver', ['content.approve']],
+            'member' => ['Member', []],
         ];
     }
 

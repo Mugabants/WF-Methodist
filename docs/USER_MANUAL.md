@@ -2,7 +2,7 @@
 
 This manual shows you, step by step, how to do everything in the WFMUCW app. Find what you want to do in the table below, go to that part, and follow the numbered steps. In the pictures, **a red outline shows what to tap or click**.
 
-The screenshots use made-up example people and branches.
+The screenshots use made-up example people and sections.
 
 ## Quick guide
 
@@ -13,8 +13,8 @@ The screenshots use made-up example people and branches.
 | Read the latest news | [Part 2](#part-2--members-finding-your-way-around) |
 | Sign up for an event | [Part 3](#part-3--members-events-and-your-membership-card) |
 | Show my membership card | [Part 3](#show-your-membership-card) |
-| Ask the branch to pray for me | [Part 4](#part-4--members-prayer-requests) |
-| Share news with my branch | [Part 5](#share-news-an-event-or-a-document-with-your-branch) |
+| Ask the section to pray for me | [Part 4](#part-4--members-prayer-requests) |
+| Share news with my section | [Part 5](#share-news-an-event-or-a-document-with-your-section) |
 | Approve a new member | [Part 6](#approve-a-new-member) |
 | Send an announcement | [Part 7](#send-an-announcement) |
 | Create an event | [Part 7](#create-an-event) |
@@ -41,12 +41,12 @@ The screenshots use made-up example people and branches.
 <img src="manual/m01-welcome.png" alt="Welcome page with the Create an account button outlined" width="300">
 
 3. Fill in your first and last name, your email address, your phone number (optional) and a password of at least 8 characters, with letters and numbers.
-4. Choose **your branch** from the list. Ask your branch leader if you are not sure which one.
+4. Choose **your section** from the list. Ask your section leader if you are not sure which one.
 5. Tap **Create account**.
 
 <img src="manual/m02-register.png" alt="The Create an account form" width="300">
 
-6. Wait for your branch leader to approve you. Until then you can sign in, but most pages stay locked. You will see the full app as soon as you are approved.
+6. Wait for your section leader to approve you. Until then you can sign in, but most pages stay locked. You will see the full app as soon as you are approved.
 
 ### B. Sign in
 
@@ -79,7 +79,7 @@ Along the bottom of the screen there are five buttons. Tap one to go to that pag
 | Button | What you find there |
 | --- | --- |
 | **Home** | A summary: urgent news, your next event and prayer updates |
-| **News** | All announcements for your branch, district and the whole Federation |
+| **News** | All announcements for your section, district and the whole Federation |
 | **Events** | Upcoming events you can sign up for |
 | **My card** | Your digital membership card |
 | **More** | Prayer requests, directory, documents, sharing and your profile |
@@ -128,7 +128,7 @@ The **bell** at the top shows new notifications. The circle with your initials o
 <img src="manual/m09-prayers.png" alt="Prayer requests with the New request button outlined" width="300">
 
 3. Write what you would like prayer for.
-4. Under **Share with**, choose who sees it: your branch prayer wall, or only the leaders.
+4. Under **Share with**, choose who sees it: your section prayer wall, or only the leaders.
 5. Tick **Do not show my name to other members** if you wish. Leaders can still see who sent it.
 6. Tap **Send request**.
 
@@ -138,7 +138,7 @@ A leader reads each request before it goes on the wall. You can follow it under 
 
 ### Pray for others
 
-- On the **Branch wall**, tap **I prayed** under a request. The person sees how many have prayed.
+- On the **Section wall**, tap **I prayed** under a request. The person sees how many have prayed.
 - Under **My requests** you can tap **Mark answered** when a prayer is answered, or **Withdraw** to take it down.
 
 ## Part 5 · Members: directory, sharing and your profile
@@ -152,7 +152,7 @@ A leader reads each request before it goes on the wall. You can follow it under 
 
 To be listed yourself: go to **More → My profile**, tick **List me in the member directory**, choose what to show, and save.
 
-### Share news, an event or a document with your branch
+### Share news, an event or a document with your section
 
 1. Tap **More**, then **Share news, an event or a document**.
 2. Choose what kind of item it is, fill in the details and send it.
@@ -167,7 +167,7 @@ To be listed yourself: go to **More → My profile**, tick **List me in the memb
 
 <img src="manual/m13-profile.png" alt="My profile" width="300">
 
-### See the branch finances
+### See the section finances
 
 Tap **More**, then **Financial summaries** to see the totals your leaders have published.
 
@@ -175,7 +175,7 @@ Tap **More**, then **Financial summaries** to see the totals your leaders have p
 
 ## Part 6 · Leaders: signing in and managing members
 
-Leaders use **Administration** on a computer or tablet. You only see the menu items your role allows, and only for your own branch, district or province.
+Leaders use **Administration** on a computer or tablet. You only see the menu items your role allows, and only for your own section, district or province.
 
 ### Sign in to Administration
 
@@ -216,7 +216,7 @@ Leaders use **Administration** on a computer or tablet. You only see the menu it
 
 2. Write a title and the message.
 3. Pick a category. Choose **Urgent** only for important news; it is shown in red.
-4. Choose who should receive it (your branch, or a larger area if your role allows).
+4. Choose who should receive it (your section, or a larger area if your role allows).
 5. Choose **Publish now**, **Schedule** for a later time, or **Save as draft**.
 6. Tick **Show without sign-in** if visitors without an account may see it too.
 
@@ -272,11 +272,11 @@ Members can then register in the app and get a reminder the day before.
 
 ![Finance with the Record transaction button outlined](manual/f01-finance.png)
 
-2. Choose the **branch**, and whether it is **Income** or **Expenditure**.
+2. Choose the **section**, and whether it is **Income** or **Expenditure**.
 3. Choose a **category**, for example Membership subscription or Event costs.
 4. Type the **amount** in numbers only, for example 85.50.
 5. Check the **date** and choose the **payment method**.
-6. Type the **reference**: the bank slip or receipt number. Each reference can be used only once per branch.
+6. Type the **reference**: the bank slip or receipt number. Each reference can be used only once per section.
 7. Attach a photo or PDF of the receipt if you have it.
 8. Click **Save transaction**. It now shows as **Pending**.
 
@@ -284,7 +284,7 @@ Members can then register in the app and get a reminder the day before.
 
 ### Step 2: approve it (a second person)
 
-1. A different leader signs in and clicks **Finance**.
+1. The President or Vice-President (never the person who recorded it) signs in and clicks **Finance**.
 2. Click the entry marked **Pending**.
 3. Check the details and the receipt.
 4. Click **Approve**, or **Reject** if something is wrong.
@@ -308,17 +308,17 @@ Click **Statements and reports** to see income, expenditure and balance for any 
 Do these once, in this order:
 
 1. Sign in to Administration.
-2. **Add your provinces, districts and branches** (step A below).
-3. **Create accounts for your leaders and treasurers** and give them roles (step B).
+2. **Add your provinces, districts and sections** (step A below).
+3. **Create accounts for your presidents, secretaries and treasurers** and give them roles (step B).
 4. Fill in the **About** pages under **Documents and information** (history, vision, leadership).
 5. Upload the **constitution** and key policies.
-6. Ask each branch leader to invite their members to create accounts.
+6. Ask each section leader to invite their members to create accounts.
 7. Send a test announcement to check everything works.
 
-### A. Add branches and districts
+### A. Add districts and sections
 
 1. Click **Organisation**, then **Add unit**.
-2. Choose the type (Province, District or Branch), type the name and a short code, and choose which unit it belongs to.
+2. Choose the type (Province, District or Section), type the name and a short code, and choose which unit it belongs to.
 3. Save. Repeat for each one.
 
 ![The Organisation page](manual/o01-organisation.png)
@@ -328,18 +328,26 @@ Do these once, in this order:
 1. Click **Accounts and roles**, then **Create account**.
 2. Type the person's name and email address and save.
 3. Click **Roles** next to their name.
-4. Choose the **role** and the **branch, district or province** it applies to, then click **Assign role**.
+4. Choose the **role** and the **section, district or province** it applies to, then click **Assign role**.
 
 ![Accounts and roles, with Roles and Deactivate next to each person](manual/o02-users.png)
 
+Roles are named after the offices women hold in the Fellowship. A role applies to one unit and everything under it, so a District President gives the same office to the district's leader as a Society President does to a section's leader.
+
 | Role | What they can do |
 | --- | --- |
-| Super Administrator | Everything, everywhere |
-| National Administrator | Run the whole Federation |
-| Province / District / Branch Administrator | Run their own area and everything under it |
-| Treasurer | Record and approve money for their area |
+| Super Administrator | Everything, everywhere. A technical account for setup and emergencies |
+| Connexional President | Lead the whole Unit: approve members, money and member submissions, run news, events and documents, give out roles, add districts and sections. Does not record money |
+| Provincial / District / Society President | The same for their own province, district or section and everything under it. Does not record money |
+| Vice-President | The same as the President at her level, so approvals do not wait when the President is away |
+| Secretary | Add, edit, import and export members; run news, events, check-in and documents. No money or accounts |
+| Treasurer | Record and correct money for their area and export finance reports. Cannot approve |
+| Programme Coordinator | Run events, check-in, news and documents |
+| Auditor | Read and export finance records and see reports. Cannot change anything |
 | Content approver | Approve what members send in |
 | Member | Use the member app |
+
+Money always needs two people: the Treasurer records an entry and the President or Vice-President approves it. Anyone who can approve money can appoint a Treasurer, but nobody can approve an entry they recorded themselves.
 
 To stop someone signing in, click **Deactivate** next to their account. You cannot deactivate yourself.
 
@@ -353,12 +361,12 @@ Click **Audit log** to see every important change: who made it and when. It cann
 
 | Problem | What to do |
 | --- | --- |
-| "Most pages are locked" | Your account is waiting for approval. Ask your branch leader. |
+| "Most pages are locked" | Your account is waiting for approval. Ask your section leader. |
 | I can't sign in | Check your email address, then use **Forgot your password?** |
 | No reset email | Look in Spam. Wait a few minutes. Ask again (up to 5 times an hour). |
 | "Too many attempts" | Wait 15 minutes and try again. |
 | A menu item is missing | Your role does not include it. Ask your Super Administrator. |
 | I can't approve my own money entry | That is on purpose: a different person must approve it. |
-| "Reference already used" | That receipt number is already recorded for this branch. Check for a duplicate. |
+| "Reference already used" | That receipt number is already recorded for this section. Check for a duplicate. |
 
-**Who to ask:** members ask their branch leader. Leaders ask the Super Administrator. The Super Administrator can see error details in the Cloudflare dashboard under **Workers & Pages → wf-methodist → Logs**.
+**Who to ask:** members ask their section leader. Leaders ask the Super Administrator. The Super Administrator can see error details in the Cloudflare dashboard under **Workers & Pages → wf-methodist → Logs**.
