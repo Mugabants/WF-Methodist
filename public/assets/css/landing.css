@@ -82,3 +82,8 @@ body.landing { background: var(--paper); }
 
 /* Feature icons */
 .l-ico { width: 36px; height: 36px; padding: 7px; margin-bottom: 10px; border-radius: 10px; background: var(--accent-soft); stroke: var(--accent); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Text links get a full-size tap area on touch screens, without moving the text */
+@media (pointer: coarse) {
+  main p a, main li a, footer a, .l-card a:not(.btn) { display: inline-block; padding: 12px 4px; margin: -12px -4px; }
+}

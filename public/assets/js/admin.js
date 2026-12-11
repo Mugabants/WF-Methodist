@@ -162,6 +162,20 @@
   }
   window.addEventListener('hashchange', () => { if (A.me) renderRoute(); else boot(); });
 
+  /* On phones, tables are shown as cards (admin.css). Each cell carries its column name so the card can label it. */
+  const labelTable = (t) => {
+    const heads = [...t.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+    if (!heads.length) return;
+    t.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (td.dataset.label === undefined) td.dataset.label = heads[i] || ''; }));
+  };
+  new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.matches('table.t')) labelTable(n); else n.querySelectorAll('table.t').forEach(labelTable);
+      const t = n.closest && n.closest('table.t'); if (t) labelTable(t);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+
   async function boot() {
     if (!api.store.get()) { loginView(); return; }
     try {

@@ -234,3 +234,6 @@ dl.kv dd { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
+
+/* Show/hide password: full-height tap target on touch screens */
+@media (pointer: coarse) { .pw .pw-toggle { top: 0; bottom: 0; right: 0; min-width: var(--tap); } }

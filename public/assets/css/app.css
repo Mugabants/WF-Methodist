@@ -158,3 +158,8 @@ body.member .toasts { bottom: calc(72px + env(safe-area-inset-bottom)); }
 }
 .desk-only { display: none; }
 @media (min-width: 1100px) { .desk-only { display: block; } }
+
+/* Inline links inside text get a full-size tap area on touch screens, without moving the text */
+@media (pointer: coarse) {
+  body.member .card-m p a, body.member .greet a, body.member .muted a, body.member .view > p > a, body.member main p > a, .auth a { display: inline-block; padding: 12px 4px; margin: -12px -4px; }
+}

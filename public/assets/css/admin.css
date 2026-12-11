@@ -73,3 +73,50 @@
 .role-about { margin: -4px 0 12px; max-width: 60ch; min-height: 1.5em; }
 .tip { position: fixed; z-index: 1000; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; border-radius: var(--r-md);
   background: var(--ink); color: #fff; font-size: .85rem; line-height: 1.4; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); pointer-events: none; }
+
+/* ---------- Phones: one column, no sideways scrolling ---------- */
+@media (max-width: 640px) {
+  /* Top bar: menu, page title, account. The scope and first name are in the menu and page head already. */
+  .topbar { gap: 6px; }
+  .topbar .menu-btn { flex: none; width: var(--tap); }
+  .topbar h1 { flex: 1 1 auto; overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar .grow { display: none; }
+  .topbar .scope { display: none; }
+  .topbar .menu .long { display: none; }
+
+  /* Page head: title, then the actions as a full-width row of equal buttons */
+  .pagehead { align-items: stretch; margin-bottom: 14px; }
+  .pagehead > .row { width: 100%; }
+  .pagehead > .row > .btn, .pagehead > .row > label.btn { flex: 1 1 auto; justify-content: center; }
+
+  /* Filters: two per row, search across the top */
+  .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; }
+  .filters .field { min-width: 0; }
+  .filters .field.grow, .filters > :only-child { grid-column: 1 / -1; }
+  .filters .input, .filters select.input { width: 100%; }
+
+  /* Tables become a list of cards: each cell shows its column name. */
+  .table-wrap { overflow-x: visible; }
+  table.t, .t tbody, .t tr, .t td { display: block; width: 100%; }
+  .t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .t tbody tr { padding: 10px 14px; border-bottom: 1px solid var(--stone); }
+  .t tbody tr:last-child { border-bottom: 0; }
+  .t td { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; border: 0; text-align: right; min-height: 32px; }
+  .t td:first-child { justify-content: flex-start; text-align: left; font-weight: 500; padding-bottom: 6px; }
+  .t td[data-label]:not([data-label=""])::before { content: attr(data-label); flex: none; max-width: 45%; color: var(--ink-2); font-size: .8rem; font-weight: 500; text-align: left; }
+  .t td:first-child::before { display: none; }
+  .t td.num, .t td.actions { text-align: right; }
+  .t td:empty { display: none; }
+  .t td .row { justify-content: flex-end; flex-wrap: wrap; }
+  .t td:not([data-label]):last-child, .t td[data-label=""]:last-child { justify-content: flex-end; padding-top: 6px; }
+  .t tbody tr:hover { background: none; }
+}
+
+/* Small inline links get a full-size tap area on touch screens without changing the layout */
+@media (pointer: coarse) {
+  .panel > .panel-head a, .pagehead a, .content p a { display: inline-block; padding: 12px 4px; margin: -12px -4px; }
+}
+@media (max-width: 640px) {
+  /* The name link opens the record: make the whole first line tappable */
+  .t td:first-child a.rowlink { display: inline-flex; align-items: center; min-height: var(--tap); }
+}
